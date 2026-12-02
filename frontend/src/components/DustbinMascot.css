@@ -1,0 +1,284 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Official S.W.A.C.H. Navsari Green Dustbin Mascot — Articulated Rig Styles
+   All transforms use GPU-friendly properties; transparent background + soft shadow
+════════════════════════════════════════════════════════════════════════════ */
+
+.dustbin-mascot-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+  user-select: none;
+}
+
+.dm-rig-root {
+  transform-origin: 70px 128px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dm-shadow {
+  transform-origin: 70px 134px;
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+
+.dm-lid-group {
+  transform-origin: 70px 38px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dm-arm-left,
+.dm-arm-right {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dm-arm-left { transform-origin: 42px 76px; }
+.dm-arm-right { transform-origin: 98px 76px; }
+
+.dm-leg-left { transform-origin: 57px 112px; transition: transform 0.3s ease; }
+.dm-leg-right { transform-origin: 83px 112px; transition: transform 0.3s ease; }
+
+.dm-eyelid {
+  transform-origin: center;
+  transform: scaleY(0);
+  animation: dm-blink 4.4s ease-in-out infinite;
+}
+
+.dm-pupils {
+  transition: transform 0.12s ease-out;
+}
+
+/* ── STATE: IDLE (breathing, blinking, looking around) ──────────────────── */
+.dm-state-idle .dm-rig-root {
+  animation: dm-idle-breathe 3.2s ease-in-out infinite;
+}
+.dm-state-idle .dm-lid-group {
+  animation: dm-lid-idle 3.2s ease-in-out infinite;
+}
+.dm-state-idle .dm-look-around {
+  animation: dm-look-around 6.5s ease-in-out infinite;
+}
+.dm-state-idle .dm-arm-left {
+  animation: dm-arm-idle-l 3.2s ease-in-out infinite;
+}
+.dm-state-idle .dm-arm-right {
+  animation: dm-arm-idle-r 3.2s ease-in-out infinite;
+}
+
+/* ── STATE: WELCOME (friendly hand wave) ────────────────────────────────── */
+.dm-state-welcome .dm-rig-root {
+  animation: dm-welcome-bob 1.1s ease-in-out infinite;
+}
+.dm-state-welcome .dm-lid-group {
+  transform: translateY(-4px) rotate(-8deg);
+}
+.dm-state-welcome .dm-arm-left {
+  animation: dm-wave-hand 0.75s ease-in-out infinite;
+}
+.dm-state-welcome .dm-arm-right {
+  transform: rotate(10deg);
+}
+
+/* ── STATE: THINKING (hand near chin/face, tilted lid) ──────────────────── */
+.dm-state-thinking .dm-rig-root {
+  transform: rotate(-3deg);
+  animation: dm-idle-breathe 2.8s ease-in-out infinite;
+}
+.dm-state-thinking .dm-lid-group {
+  transform: translateY(-2px) rotate(9deg);
+}
+.dm-state-thinking .dm-arm-right {
+  transform: rotate(-112deg) translate(-8px, -10px);
+  animation: dm-think-tap 1.8s ease-in-out infinite;
+}
+.dm-state-thinking .dm-arm-left {
+  transform: rotate(-16deg);
+}
+.dm-state-thinking .dm-look-around {
+  transform: translate(2.5px, -3px);
+}
+.dm-think-dots circle {
+  animation: dm-dot-pulse 1.4s ease-in-out infinite;
+}
+.dm-think-dots circle:nth-child(2) { animation-delay: 0.22s; }
+.dm-think-dots circle:nth-child(3) { animation-delay: 0.44s; }
+
+/* ── STATE: CLEANING (bends down & picks up garbage) ────────────────────── */
+.dm-state-cleaning .dm-rig-root {
+  animation: dm-bend-pickup 2.2s ease-in-out infinite;
+}
+.dm-state-cleaning .dm-arm-right {
+  animation: dm-reach-garbage 2.2s ease-in-out infinite;
+}
+.dm-state-cleaning .dm-arm-left {
+  transform: rotate(-22deg);
+}
+.dm-state-cleaning .dm-garbage-prop {
+  animation: dm-garbage-lift 2.2s ease-in-out infinite;
+}
+
+/* ── STATE: THROWING (puts garbage into waste bin & returns) ────────────── */
+.dm-state-throwing .dm-rig-root {
+  animation: dm-throw-lean 2.2s ease-in-out infinite;
+}
+.dm-state-throwing .dm-arm-right {
+  animation: dm-throw-arm 2.2s ease-in-out infinite;
+}
+.dm-state-throwing .dm-side-bin-lid {
+  transform-origin: 126px 96px;
+  animation: dm-side-lid-open 2.2s ease-in-out infinite;
+}
+.dm-state-throwing .dm-garbage-drop {
+  animation: dm-garbage-arc 2.2s ease-in-out infinite;
+}
+
+/* ── STATE: SUCCESS (big smile, thumbs-up, happy hop & sparkles) ─────────── */
+.dm-state-success .dm-rig-root {
+  animation: dm-happy-hop 0.9s ease-in-out infinite;
+}
+.dm-state-success .dm-lid-group {
+  animation: dm-lid-pop 0.9s ease-in-out infinite;
+}
+.dm-state-success .dm-arm-right {
+  transform: rotate(-68deg) translate(2px, -8px);
+  animation: dm-thumbs-pulse 0.9s ease-in-out infinite;
+}
+.dm-state-success .dm-arm-left {
+  transform: rotate(22deg);
+}
+.dm-state-success .dm-sparkle {
+  animation: dm-sparkle 1.3s ease-in-out infinite;
+}
+.dm-state-success .dm-sparkle:nth-child(2) { animation-delay: 0.35s; }
+.dm-state-success .dm-sparkle:nth-child(3) { animation-delay: 0.7s; }
+
+/* ── STATE: GREETING (pointing toward CLEAN NAVSARI sign) ───────────────── */
+.dm-state-greeting .dm-rig-root {
+  animation: dm-welcome-bob 2.2s ease-in-out infinite;
+}
+.dm-state-greeting .dm-arm-left {
+  transform: rotate(36deg) translate(-3px, -4px);
+  animation: dm-point-sign 1.6s ease-in-out infinite;
+}
+.dm-state-greeting .dm-arm-right {
+  transform: rotate(-28deg);
+}
+.dm-state-greeting .dm-lid-group {
+  transform: translateY(-3px) rotate(-5deg);
+}
+
+/* ── STATE: CONCERNED (error / validation alert) ────────────────────────── */
+.dm-state-concerned .dm-rig-root {
+  animation: dm-head-shake 0.55s ease-in-out 2;
+}
+.dm-state-concerned .dm-arm-left {
+  transform: rotate(38deg);
+}
+.dm-state-concerned .dm-arm-right {
+  transform: rotate(-38deg);
+}
+
+/* ── Keyframes ──────────────────────────────────────────────────────────── */
+@keyframes dm-blink {
+  0%, 91%, 100% { transform: scaleY(0); }
+  95% { transform: scaleY(1); }
+}
+@keyframes dm-idle-breathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-2.5px) scaleY(1.018); }
+}
+@keyframes dm-lid-idle {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-1.5px) rotate(-1.5deg); }
+}
+@keyframes dm-look-around {
+  0%, 38%, 100% { transform: translate(0, 0); }
+  45%, 58% { transform: translate(-2.6px, -0.5px); }
+  66%, 80% { transform: translate(2.6px, -0.5px); }
+}
+@keyframes dm-arm-idle-l {
+  0%, 100% { transform: rotate(4deg); }
+  50% { transform: rotate(-4deg); }
+}
+@keyframes dm-arm-idle-r {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes dm-welcome-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-4px) rotate(1.5deg); }
+}
+@keyframes dm-wave-hand {
+  0%, 100% { transform: rotate(95deg) translate(-4px, -6px); }
+  50% { transform: rotate(132deg) translate(-6px, -8px); }
+}
+@keyframes dm-think-tap {
+  0%, 100% { transform: rotate(-112deg) translate(-8px, -10px); }
+  50% { transform: rotate(-105deg) translate(-7px, -12px); }
+}
+@keyframes dm-dot-pulse {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+@keyframes dm-bend-pickup {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  42%, 62% { transform: translateY(8px) rotate(14deg); }
+}
+@keyframes dm-reach-garbage {
+  0%, 100% { transform: rotate(0deg); }
+  42%, 62% { transform: rotate(-46deg) translate(4px, 12px); }
+}
+@keyframes dm-garbage-lift {
+  0%, 38% { transform: translate(0, 0) scale(1); opacity: 1; }
+  65%, 88% { transform: translate(-10px, -22px) scale(0.95); opacity: 1; }
+  100% { transform: translate(0, 0) scale(0.8); opacity: 0.4; }
+}
+@keyframes dm-throw-lean {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  45%, 65% { transform: translateX(5px) rotate(9deg); }
+}
+@keyframes dm-throw-arm {
+  0%, 100% { transform: rotate(-20deg); }
+  45%, 65% { transform: rotate(-88deg) translate(4px, -6px); }
+}
+@keyframes dm-side-lid-open {
+  0%, 20%, 88%, 100% { transform: rotate(0deg); }
+  40%, 70% { transform: rotate(-48deg) translateY(-4px); }
+}
+@keyframes dm-garbage-arc {
+  0% { transform: translate(-16px, -6px) scale(0.95); opacity: 0; }
+  25% { transform: translate(-8px, -24px) scale(1); opacity: 1; }
+  65% { transform: translate(12px, -18px) scale(0.9); opacity: 1; }
+  88%, 100% { transform: translate(14px, 6px) scale(0.4); opacity: 0; }
+}
+@keyframes dm-happy-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-7px) scale(1.03); }
+}
+@keyframes dm-lid-pop {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  45% { transform: translateY(-7px) rotate(-10deg); }
+}
+@keyframes dm-thumbs-pulse {
+  0%, 100% { transform: rotate(-68deg) translate(2px, -8px); }
+  50% { transform: rotate(-78deg) translate(2px, -11px); }
+}
+@keyframes dm-sparkle {
+  0%, 100% { opacity: 0.2; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes dm-point-sign {
+  0%, 100% { transform: rotate(36deg) translate(-3px, -4px); }
+  50% { transform: rotate(46deg) translate(-5px, -5px); }
+}
+@keyframes dm-head-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px) rotate(-3deg); }
+  75% { transform: translateX(4px) rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dustbin-mascot-svg *,
+  .dustbin-mascot-svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}

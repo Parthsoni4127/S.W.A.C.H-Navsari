@@ -1,22 +1,73 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './App.css'
+import BrandLogo from './components/BrandLogo'
+import {
+  SpecializedComplaintForm,
+  type FormVariant,
+  type SpecializedSubmitPayload,
+  type WorkflowMeta,
+} from './components/ActionForms'
+import type { AssistantActionType, MascotSignal } from './components/SwachAssistant'
+import type { DashboardRole } from './components/RoleDashboards'
+import {
+  type DetectedLocation,
+  type LocalityRecord,
+  type WardRecord,
+} from './data/navsariLocations'
+import {
+  apiBase,
+  fetchLocalitiesFromApi,
+  fetchWardsFromApi,
+  readStoredLocalities,
+  readStoredWards,
+} from './utils/locationService'
 
-type Role = 'Citizen' | 'Sanitation Worker' | 'Municipal Admin'
-type Report = { id: string; category: string; area: string; details: string; status: string; date: string; image?: string; afterImage?: string; source?: string; location?: string; voiceNoteName?: string; voiceNoteData?: string }
-type Modal = 'login' | 'report' | 'track' | 'activity' | 'assistant' | 'feedback' | null
+const MapView = lazy(() => import('./MapView'))
+const RoleDashboards = lazy(() => import('./components/RoleDashboards'))
+const SwachAssistant = lazy(() => import('./components/SwachAssistant'))
+
+type Theme = 'light' | 'dark'
+type Report = {
+  id: string
+  category: string
+  area: string
+  details: string
+  status: string
+  date: string
+  image?: string
+  afterImage?: string
+  source?: string
+  location?: string
+  voiceNoteName?: string
+  voiceNoteData?: string
+  latitude?: number | null
+  longitude?: number | null
+  address?: string | null
+  locality?: string | null
+  localityId?: number | null
+  wardId?: number | null
+  wardNumber?: number | null
+  wardName?: string | null
+  detectionMethod?: string | null
+  gpsAccuracy?: number | null
+  pincode?: string | null
+}
+type Modal = 'login' | 'report' | 'track' | 'activity' | 'feedback' | null
 type QrDetector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> }
 type QrDetectorConstructor = new (options: { formats: string[] }) => QrDetector
 
-const roleOptions: Role[] = ['Citizen', 'Sanitation Worker', 'Municipal Admin']
+const roleOptions: DashboardRole[] = ['Citizen', 'Officer', 'Sanitation Worker', 'Municipal Admin']
 const storageKey = 'swach-navsari-demo-reports'
-const apiBase = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000/api' : '')
+const workflowStorageKey = 'swach-navsari-workflow-meta-v1'
+const themeStorageKey = 'swach-navsari-theme'
+
 const initialReports: Report[] = [
-  { id: 'SW-2048', category: 'Overflowing bin', area: 'Lunsikui', details: 'Community report · example record', status: 'Crew assigned', date: 'Today, 9:40 AM' },
-  { id: 'SW-2052', category: 'Street litter', area: 'Lunsikui', details: 'Community report · example record', status: 'Received (demo)', date: 'Today, 8:10 AM' },
-  { id: 'SW-2055', category: 'Missed collection', area: 'Lunsikui', details: 'Community report · example record', status: 'In progress', date: 'Today, 7:35 AM' },
-  { id: 'SW-2039', category: 'Street litter', area: 'Grid Road', details: 'Community report · example record', status: 'In progress', date: 'Yesterday, 4:15 PM' },
-  { id: 'SW-2041', category: 'Overflowing bin', area: 'Grid Road', details: 'Community report · example record', status: 'Received (demo)', date: 'Yesterday, 2:05 PM' },
-  { id: 'SW-2026', category: 'Missed collection', area: 'Dandi Road', details: 'Community report · example record', status: 'Resolved', date: 'Nov 05, 11:20 AM' },
+  { id: 'SW-2048', category: 'Overflowing bin', area: 'Lunsikui', locality: 'Lunsikui', latitude: 20.9458, longitude: 72.9185, address: 'Lunsikui, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'Crew assigned', details: 'Community report · example record', date: 'Today, 9:40 AM' },
+  { id: 'SW-2052', category: 'Street litter', area: 'Lunsikui', locality: 'Lunsikui', latitude: 20.9458, longitude: 72.9185, address: 'Lunsikui, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'Received (demo)', details: 'Community report · example record', date: 'Today, 8:10 AM' },
+  { id: 'SW-2055', category: 'Missed collection', area: 'Lunsikui', locality: 'Lunsikui', latitude: 20.9458, longitude: 72.9185, address: 'Lunsikui, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'In progress', details: 'Community report · example record', date: 'Today, 7:35 AM' },
+  { id: 'SW-2039', category: 'Street litter', area: 'Grid Road', locality: 'Grid Road', latitude: 20.9382, longitude: 72.9262, address: 'Grid Road, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'In progress', details: 'Community report · example record', date: 'Yesterday, 4:15 PM' },
+  { id: 'SW-2041', category: 'Overflowing bin', area: 'Grid Road', locality: 'Grid Road', latitude: 20.9382, longitude: 72.9262, address: 'Grid Road, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'Received (demo)', details: 'Community report · example record', date: 'Yesterday, 2:05 PM' },
+  { id: 'SW-2026', category: 'Missed collection', area: 'Dandi Road', locality: 'Dandi Road', latitude: 20.949788, longitude: 72.916765, address: 'Dandi Heritage Highway, Navsari, Gujarat 396445', detectionMethod: 'sample_reference', status: 'Resolved', details: 'Community report · example record', date: 'Nov 05, 11:20 AM' },
 ]
 
 const nmcImages = {
@@ -24,11 +75,37 @@ const nmcImages = {
   clock: 'https://navsaricity.in/media/image?docId=0fe64801abf769ff81e81f3c980b217d&fileName=Navsari_Carousel_20260108051445.jpg',
 }
 
+function getInitialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(themeStorageKey)
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch { /* ignore */ }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark'
+  }
+  return 'light'
+}
+
+function nextDemoId() {
+  return `SW-${Math.floor(3000 + Math.random() * 6999)}`
+}
+
 function readReports(): Report[] {
   try {
     const saved = localStorage.getItem(storageKey)
-    return saved ? [...JSON.parse(saved) as Report[], ...initialReports] : initialReports
-  } catch { return initialReports }
+    return saved ? [...(JSON.parse(saved) as Report[]), ...initialReports] : initialReports
+  } catch {
+    return initialReports
+  }
+}
+
+function readWorkflowMeta(): Record<string, WorkflowMeta> {
+  try {
+    const raw = localStorage.getItem(workflowStorageKey)
+    return raw ? (JSON.parse(raw) as Record<string, WorkflowMeta>) : {}
+  } catch {
+    return {}
+  }
 }
 
 function optimizePhoto(file: File): Promise<string> {
@@ -60,8 +137,28 @@ function readDataUrl(file: File): Promise<string> {
   })
 }
 
+function inferDepartment(category: string): string {
+  const c = category.toLowerCase()
+  if (c.includes('drain')) return 'Water & Drainage Engineering'
+  if (c.includes('road') || c.includes('sweep')) return 'Street Sweeping & Sanitation'
+  if (c.includes('toilet')) return 'Public Health & Sanitation'
+  return 'Solid Waste Management Dept.'
+}
+
+function formatDetectionLabel(method?: string | null): string {
+  switch (method) {
+    case 'gps_auto': return 'GPS Auto-Detected'
+    case 'gps_pin_adjusted': return 'GPS + Pin Adjusted'
+    case 'map_pin': return 'Map Pin Selected'
+    case 'search_select': return 'Smart Area Search'
+    case 'qr_tag': return 'QR Tag'
+    case 'sample_reference': return 'Sample Record'
+    default: return 'Manual Address'
+  }
+}
+
 function Icon({ name }: { name: string }) {
-  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
+  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
   const paths: Record<string, React.ReactNode> = {
     home: <><path d="m3 10 9-7 9 7"/><path d="M5 9v12h14V9M9 21v-7h6v7"/></>,
     chart: <><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></>,
@@ -73,63 +170,98 @@ function Icon({ name }: { name: string }) {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
     close: <><path d="m6 6 12 12M18 6 6 18"/></>,
     camera: <><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></>,
+    sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></>,
+    moon: <><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></>,
   }
   return <svg {...common}>{paths[name] ?? paths.arrow}</svg>
 }
 
 function App() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme)
   const [section, setSection] = useState('home')
   const [modal, setModal] = useState<Modal>(null)
+  const [formVariant, setFormVariant] = useState<FormVariant>('garbage')
   const [reports, setReports] = useState<Report[]>(readReports)
-  const [role, setRole] = useState<Role>('Citizen')
+  const [wards, setWards] = useState<WardRecord[]>(readStoredWards)
+  const [localities, setLocalities] = useState<LocalityRecord[]>(readStoredLocalities)
+  const [workflowMeta, setWorkflowMeta] = useState<Record<string, WorkflowMeta>>(readWorkflowMeta)
+
+  const [role, setRole] = useState<DashboardRole>('Citizen')
   const [user, setUser] = useState('')
   const [message, setMessage] = useState('')
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('Street litter')
   const [area, setArea] = useState('Lunsikui')
-  const [details, setDetails] = useState('')
-  const [photo, setPhoto] = useState('')
-  const [location, setLocation] = useState('')
+  const [pickedLocation, setPickedLocation] = useState<DetectedLocation | null>(null)
+  const [locationConfirmed, setLocationConfirmed] = useState(false)
+  const [reportAddress, setReportAddress] = useState('')
   const [joined, setJoined] = useState<string[]>([])
   const [activeHotspot, setActiveHotspot] = useState('Lunsikui')
+  const [selectedWardId, setSelectedWardId] = useState<number | 'all'>('all')
   const [mapStatusFilter, setMapStatusFilter] = useState<'All statuses' | 'Open' | 'Resolved'>('All statuses')
   const [activityName, setActivityName] = useState('')
-  const [language, setLanguage] = useState<'English' | 'ગુજરાતી' | 'हिन्दी'>('English')
   const [feedbackRating, setFeedbackRating] = useState(0)
+  const [feedbackCategory, setFeedbackCategory] = useState('Cleaning Quality')
   const [feedbackNote, setFeedbackNote] = useState('')
   const [feedbackSaved, setFeedbackSaved] = useState(false)
   const [feedbackItems, setFeedbackItems] = useState<{ reportId: string; rating: number; note: string; createdAt: string }[]>([])
-  const [voiceNoteName, setVoiceNoteName] = useState('')
-  const [voiceNoteData, setVoiceNoteData] = useState('')
   const [voicePlayback, setVoicePlayback] = useState<Record<string, string>>({})
   const [qrSource, setQrSource] = useState(false)
   const [qrScanning, setQrScanning] = useState(false)
   const [qrScanMessage, setQrScanMessage] = useState('')
   const [proofPhotoNames, setProofPhotoNames] = useState<Record<string, string>>({})
   const [apiConnected, setApiConnected] = useState(false)
+  const [videoLoaded, setVideoLoaded] = useState(false)
+  const [mascotSignal, setMascotSignal] = useState<MascotSignal>(null)
   const qrVideoRef = useRef<HTMLVideoElement>(null)
   const qrStreamRef = useRef<MediaStream | null>(null)
   const qrTimerRef = useRef<number | undefined>(undefined)
 
-  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(reports.filter((report) => !initialReports.some((seed) => seed.id === report.id)))) } catch { setMessage('Browser storage is full. Please use a smaller photo or clear old demo reports.') } }, [reports])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem(themeStorageKey, theme) } catch { /* ignore */ }
+  }, [theme])
 
   useEffect(() => {
-    if (!apiBase) return
+    try {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify(reports.filter((report) => !initialReports.some((seed) => seed.id === report.id))),
+      )
+    } catch {
+      queueMicrotask(() => setMessage('Browser storage is full. Please use a smaller photo or clear old demo reports.'))
+    }
+  }, [reports])
+
+  useEffect(() => {
+    try { localStorage.setItem(workflowStorageKey, JSON.stringify(workflowMeta)) } catch { /* ignore */ }
+  }, [workflowMeta])
+
+  useEffect(() => {
     let active = true
-    fetch(`${apiBase}/reports`).then((response) => { if (!response.ok) throw new Error('Backend unavailable'); return response.json() as Promise<Report[]> }).then((serverReports) => {
-      if (!active) return
-      setApiConnected(true)
-      const localReports = readReports().filter((report) => !initialReports.some((seed) => seed.id === report.id))
-      const serverIds = new Set(serverReports.map((report) => report.id))
-      setReports([...localReports.filter((report) => !serverIds.has(report.id)), ...serverReports])
-    }).catch(() => { if (active) setApiConnected(false) })
+    if (apiBase) {
+      fetch(`${apiBase}/reports`)
+        .then((response) => { if (!response.ok) throw new Error('Backend unavailable'); return response.json() as Promise<Report[]> })
+        .then((serverReports) => {
+          if (!active) return
+          setApiConnected(true)
+          const localReports = readReports().filter((report) => !initialReports.some((seed) => seed.id === report.id))
+          const serverIds = new Set(serverReports.map((report) => report.id))
+          setReports([...localReports.filter((report) => !serverIds.has(report.id)), ...serverReports])
+        })
+        .catch(() => { if (active) setApiConnected(false) })
+    }
+    void fetchWardsFromApi().then((w) => { if (active && w) setWards(w) })
+    void fetchLocalitiesFromApi().then((l) => { if (active && l) setLocalities(l) })
     return () => { active = false }
   }, [])
 
   useEffect(() => {
-    if (role !== 'Municipal Admin' || !apiBase) return
+    if ((role !== 'Municipal Admin' && role !== 'Officer') || !apiBase) return
     let active = true
-    fetch(`${apiBase}/feedback`).then((response) => { if (!response.ok) throw new Error('Feedback service unavailable'); return response.json() as Promise<{ reportId: string; rating: number; note: string; createdAt: string }[]> }).then((items) => { if (active) setFeedbackItems(items) }).catch(() => { if (active) setFeedbackItems([]) })
+    fetch(`${apiBase}/feedback`)
+      .then((response) => { if (!response.ok) throw new Error('Feedback service unavailable'); return response.json() as Promise<{ reportId: string; rating: number; note: string; createdAt: string }[]> })
+      .then((items) => { if (active) setFeedbackItems(items) })
+      .catch(() => { if (active) setFeedbackItems([]) })
     return () => { active = false }
   }, [role])
 
@@ -141,6 +273,11 @@ function App() {
   const tracked = useMemo(() => reports.find((report) => report.id.toLowerCase() === query.trim().toLowerCase()), [reports, query])
 
   function openModal(next: Modal) { setMessage(''); if (next !== 'report') stopQrScan(); if (next === 'feedback') setFeedbackSaved(false); setModal(next) }
+  function openReportVariant(variant: FormVariant) {
+    setFormVariant(variant)
+    setMascotSignal((prev) => ({ state: variant === 'garbage' ? 'cleaning' : 'greeting', seq: (prev?.seq ?? 0) + 1 }))
+    openModal('report')
+  }
   function closeModal() { stopQrScan(); setModal(null) }
   function stopQrScan() {
     if (qrTimerRef.current !== undefined) window.clearInterval(qrTimerRef.current)
@@ -149,6 +286,7 @@ function App() {
     qrStreamRef.current = null
     setQrScanning(false)
   }
+
   async function startQrScan() {
     const Detector = (window as Window & { BarcodeDetector?: QrDetectorConstructor }).BarcodeDetector
     if (!Detector) { setQrScanMessage('This browser does not support camera QR scanning. Choose the area manually.'); return }
@@ -156,7 +294,7 @@ function App() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
       qrStreamRef.current = stream
-      setQrScanning(true); setQrScanMessage('Point the camera at a QR code. Recognized area names can preselect the area.')
+      setQrScanning(true); setQrScanMessage('Point the camera at a QR code. Recognized Navsari localities will be preselected.')
       const video = qrVideoRef.current
       if (!video) { stopQrScan(); return }
       video.srcObject = stream
@@ -170,9 +308,14 @@ function App() {
           const result = await detector.detect(video)
           const code = result[0]?.rawValue
           if (code) {
-            const knownArea = ['Lunsikui', 'Grid Road', 'Dandi Road', 'Station Road', 'Other area'].find((place) => code.toLowerCase().includes(place.toLowerCase()))
-            if (knownArea) { setArea(knownArea); setQrScanMessage(`QR scanned. Area selected: ${knownArea}.`) }
-            else setQrScanMessage('QR scanned. No matching sample area found; please choose an area manually.')
+            const matchedLoc = localities.find((loc) => code.toLowerCase().includes(loc.name.toLowerCase()))
+            if (matchedLoc) {
+              setArea(matchedLoc.name)
+              setReportAddress(`${matchedLoc.name}, Navsari, Gujarat ${matchedLoc.pincode ?? ''}`.trim())
+              setQrScanMessage(`QR scanned. Locality selected: ${matchedLoc.name}.`)
+            } else {
+              setQrScanMessage('QR scanned. No matching locality found; please choose or search manually.')
+            }
             setQrSource(true); stopQrScan()
           }
         } catch { setQrScanMessage('Could not read this QR code. Keep it in view or choose the area manually.') }
@@ -180,70 +323,145 @@ function App() {
       }, 500)
     } catch { setQrScanMessage('Camera permission was not granted. You can still choose the area manually.') }
   }
+
   function goTo(id: string) { setSection(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
-  function locateMe() {
-    if (!navigator.geolocation) { setLocation('Location is not available in this browser. Choose an area instead.'); return }
-    setLocation('Requesting your location…')
-    navigator.geolocation.getCurrentPosition((position) => setLocation(`Location captured (${position.coords.latitude.toFixed(3)}, ${position.coords.longitude.toFixed(3)}) — demo only`), () => setLocation('Location permission was not granted. Choose an area instead.'), { timeout: 8000 })
+
+  async function choosePhoto(file?: File): Promise<string> {
+    if (!file) return ''
+    if (!file.type.startsWith('image/')) { setMessage('Please choose an image file.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })); return '' }
+    if (file.size > 8 * 1024 * 1024) { setMessage('Choose an image smaller than 8 MB.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })); return '' }
+    try {
+      const data = await optimizePhoto(file)
+      setMessage('Photo ready. AI image verification is unavailable in this demo.')
+      return data
+    } catch {
+      setMessage('Could not prepare that image. Please try another photo.')
+      setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 }))
+      return ''
+    }
   }
-  async function choosePhoto(file?: File) {
-    if (!file) return
-    if (!file.type.startsWith('image/')) { setMessage('Please choose an image file.'); return }
-    if (file.size > 8 * 1024 * 1024) { setMessage('Choose an image smaller than 8 MB.'); return }
-    try { setPhoto(await optimizePhoto(file)); setMessage('Photo ready. AI image verification is not connected in this demo.') } catch { setMessage('Could not prepare that image. Please try another photo.') }
+
+  async function chooseVoiceNote(file?: File): Promise<{ name: string; data: string } | null> {
+    if (!file) return null
+    if (!file.type.startsWith('audio/')) { setMessage('Please choose an audio file.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })); return null }
+    if (file.size > 1024 * 1024) { setMessage('Choose an audio file smaller than 1 MB for this local demo.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })); return null }
+    try {
+      const data = await readDataUrl(file)
+      setMessage('Audio note attached to this demo report. Transcription is not connected.')
+      return { name: file.name, data }
+    } catch {
+      setMessage('Could not read that audio file. Please try another one.')
+      setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 }))
+      return null
+    }
   }
-  async function chooseVoiceNote(file?: File) {
-    if (!file) return
-    if (!file.type.startsWith('audio/')) { setMessage('Please choose an audio file.'); return }
-    if (file.size > 1024 * 1024) { setMessage('Choose an audio file smaller than 1 MB for this local demo.'); return }
-    try { setVoiceNoteData(await readDataUrl(file)); setVoiceNoteName(file.name); setMessage('Audio note attached to this demo report. Transcription is not connected.') }
-    catch { setMessage('Could not read that audio file. Please try another one.') }
-  }
-  function suggestCategory() {
-    const note = details.toLowerCase()
-    const suggestion = /overflow|full bin|bin full/.test(note) ? 'Overflowing bin'
-      : /missed|not collected|collection/.test(note) ? 'Missed collection'
-        : /dump|illegal waste/.test(note) ? 'Illegal dumping'
-          : /litter|plastic|trash|garbage|waste/.test(note) ? 'Street litter' : ''
-    if (suggestion) { setCategory(suggestion); setMessage(`Keyword-based category suggestion: ${suggestion}. Please review it; AI is not connected.`) }
-    else setMessage('No sample keyword matched. Choose the category manually.')
-  }
-  async function submitReport(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+
+  async function submitSpecializedReport(sub: SpecializedSubmitPayload) {
     stopQrScan()
-    const payload = { category, area, details, location: location || null, image: photo || null, source: qrSource ? 'QR tag (demo)' : 'Web form', voiceNoteName: voiceNoteName || null, voiceNoteData: voiceNoteData || null }
+    const matchedLocality =
+      sub.pickedLocation?.nearestLocality ??
+      localities.find((l) => l.name.toLowerCase() === sub.area.toLowerCase()) ??
+      null
+
+    const finalLat = sub.pickedLocation?.latitude ?? matchedLocality?.latitude ?? null
+    const finalLon = sub.pickedLocation?.longitude ?? matchedLocality?.longitude ?? null
+    const finalLocality = sub.pickedLocation?.detectedArea || matchedLocality?.name || sub.area
+    const finalWardId = sub.pickedLocation?.ward?.id ?? matchedLocality?.wardId ?? null
+    const finalWardNumber = sub.pickedLocation?.ward?.wardNumber ?? matchedLocality?.wardNumber ?? null
+    const finalWardName = sub.pickedLocation?.ward?.wardName ?? matchedLocality?.wardName ?? null
+    const finalAddress = sub.address.trim() || sub.pickedLocation?.formattedAddress || `${finalLocality}, Navsari, Gujarat`
+    const finalMethod = qrSource
+      ? 'qr_tag'
+      : sub.pickedLocation?.detectionMethod ?? (finalLat !== null ? 'search_select' : 'manual')
+    const finalLocationLabel = finalLat !== null
+      ? `${finalLocality} (${finalLat.toFixed(5)}, ${finalLon?.toFixed(5)})${finalWardName ? ` · ${finalWardName}` : ''}`
+      : finalAddress
+
+    const payload = {
+      category: sub.category,
+      area: finalLocality,
+      details: sub.details,
+      location: finalLocationLabel,
+      image: sub.photo || null,
+      source: qrSource ? 'QR tag (demo)' : `${sub.variant.toUpperCase()} form`,
+      voiceNoteName: sub.voiceNoteName || null,
+      voiceNoteData: sub.voiceNoteData || null,
+      latitude: finalLat,
+      longitude: finalLon,
+      address: finalAddress,
+      locality: finalLocality,
+      localityId: matchedLocality?.id ?? null,
+      wardId: finalWardId,
+      wardNumber: finalWardNumber,
+      detectionMethod: finalMethod,
+      gpsAccuracy: sub.pickedLocation?.gpsAccuracy ?? null,
+      pincode: sub.pickedLocation?.pincode ?? matchedLocality?.pincode ?? null,
+    }
+
     let report: Report
     try {
       if (!apiBase) throw new Error('Online demo uses browser storage')
       const response = await fetch(`${apiBase}/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       if (!response.ok) throw new Error('Could not save to local API')
-      report = { ...await response.json() as Report, voiceNoteData: voiceNoteData || undefined }
+      report = { ...await response.json() as Report, voiceNoteData: sub.voiceNoteData || undefined }
       setApiConnected(true)
-      setMessage(`Saved in the local demo database. Reference: ${report.id}`)
+      setMessage(`Saved in the local SQLite database. Reference: ${report.id}`)
     } catch {
-      report = { id: `SW-${Math.floor(3000 + Math.random() * 6999)}`, ...payload, details: payload.details, location: payload.location ?? undefined, image: payload.image ?? undefined, voiceNoteName: payload.voiceNoteName ?? undefined, voiceNoteData: payload.voiceNoteData ?? undefined, source: payload.source, status: 'Received (demo)', date: 'Just now' }
+      report = {
+        id: nextDemoId(),
+        ...payload,
+        location: finalLocationLabel,
+        image: payload.image ?? undefined,
+        voiceNoteName: payload.voiceNoteName ?? undefined,
+        voiceNoteData: payload.voiceNoteData ?? undefined,
+        wardName: finalWardName,
+        status: 'Received (demo)',
+        date: 'Just now',
+      }
       setApiConnected(false)
       setMessage(`Backend unavailable; saved in this browser only. Reference: ${report.id}`)
     }
-    setReports((current) => [report, ...current.filter((item) => item.id !== report.id)]); setQuery(report.id); setModal('track'); setDetails(''); setPhoto(''); setLocation(''); setVoiceNoteName(''); setVoiceNoteData(''); setQrSource(false)
+
+    setWorkflowMeta((prev) => ({
+      ...prev,
+      [report.id]: {
+        department: sub.department,
+        priority: sub.priority,
+        workerProgress: 'Pending Acceptance',
+      },
+    }))
+    setReports((current) => [report, ...current.filter((item) => item.id !== report.id)])
+    setActiveHotspot(finalLocality)
+    setQuery(report.id)
+    setModal('track')
+    setMascotSignal((prev) => ({
+      state: 'success',
+      message: `Report ${report.id} logged for ${finalLocality}. Keep Navsari clean!`,
+      seq: (prev?.seq ?? 0) + 1,
+    }))
+    setPickedLocation(null)
+    setLocationConfirmed(false)
+    setReportAddress('')
+    setQrSource(false)
   }
+
   function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     setUser(String(data.get('email')).split('@')[0] || role); setMessage(`Demo ${role.toLowerCase()} session started on this device.`)
-    window.setTimeout(() => { setModal(null); setMessage(''); goTo('dashboard') }, 700)
+    window.setTimeout(() => { setModal(null); setMessage(''); goTo('dashboard') }, 650)
   }
 
   async function updateReportStatus(id: string, status: string) {
     setReports((current) => current.map((report) => report.id === id ? { ...report, status } : report))
-    if (!apiBase) { setApiConnected(false); setMessage(`${id} updated in this browser only. No online demo API is configured.`); return }
+    if (!apiBase) { setApiConnected(false); setMessage(`${id} updated in this browser only.`); return }
     try {
       const response = await fetch(`${apiBase}/reports/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
       if (!response.ok) throw new Error('Local API update failed')
       const updated = await response.json() as Report
       setReports((current) => current.map((report) => report.id === id ? updated : report))
-      setApiConnected(true); setMessage(`${id} updated in the local demo database.`)
-    } catch { setApiConnected(false); setMessage(`${id} updated in this browser only. Start the local backend to save it there.`) }
+      setApiConnected(true); setMessage(`${id} updated in the local SQLite database.`)
+    } catch { setApiConnected(false); setMessage(`${id} updated in this browser only.`) }
   }
 
   async function addCompletionProof(id: string, file?: File) {
@@ -260,29 +478,31 @@ function App() {
       if (!response.ok) throw new Error('Local API update failed')
       const updated = await response.json() as Report
       setReports((current) => current.map((report) => report.id === id ? updated : report))
-      setApiConnected(true); setMessage(`Completion photo and status saved in the local demo database for ${id}.`)
-    } catch { setApiConnected(false); setMessage(`Completion photo saved in this browser only for ${id}; local API did not respond.`) }
+      setApiConnected(true); setMessage(`Completion photo saved for ${id} and submitted for Officer verification.`)
+    } catch { setApiConnected(false); setMessage(`Completion photo saved locally for ${id}.`) }
   }
 
   async function saveFeedback(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!feedbackRating) { setMessage('Choose a rating from 1 to 5 stars first.'); return }
+    if (!feedbackRating) { setMessage('Choose a rating from 1 to 5 stars first.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })); return }
+    const taggedNote = `[${feedbackCategory}] ${feedbackNote.trim()}`.trim()
     try {
       const key = 'swach-navsari-demo-feedback'
       const saved = JSON.parse(localStorage.getItem(key) ?? '[]') as { report: string; rating: number; note: string }[]
-      localStorage.setItem(key, JSON.stringify([{ report: query || 'General suggestion', rating: feedbackRating, note: feedbackNote }, ...saved].slice(0, 30)))
-      if (!apiBase) { setFeedbackSaved(true); setApiConnected(false); setMessage('Thanks. Feedback saved in this browser only; no online demo API is connected.'); return }
+      localStorage.setItem(key, JSON.stringify([{ report: query || 'General suggestion', rating: feedbackRating, note: taggedNote }, ...saved].slice(0, 30)))
+      setMascotSignal((prev) => ({ state: 'success', message: 'Thank you for rating municipal sanitation!', seq: (prev?.seq ?? 0) + 1 }))
+      if (!apiBase) { setFeedbackSaved(true); setApiConnected(false); setMessage('Thanks. Feedback saved in this browser.'); return }
       try {
-        const response = await fetch(`${apiBase}/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reportId: query || 'General suggestion', rating: feedbackRating, note: feedbackNote }) })
+        const response = await fetch(`${apiBase}/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reportId: query || 'General suggestion', rating: feedbackRating, note: taggedNote }) })
         if (!response.ok) throw new Error('Local API unavailable')
-        setApiConnected(true); setFeedbackSaved(true); setMessage('Thanks. Feedback saved in the local demo database, not sent to the city.')
-      } catch { setApiConnected(false); setFeedbackSaved(true); setMessage('Thanks. Feedback saved in this browser only; local API did not respond.') }
-    } catch { setMessage('Could not save feedback in this browser. Please try again.') }
+        setApiConnected(true); setFeedbackSaved(true); setMessage('Thanks. Feedback saved in the local SQLite database.')
+      } catch { setApiConnected(false); setFeedbackSaved(true); setMessage('Thanks. Feedback saved in this browser only.') }
+    } catch { setMessage('Could not save feedback in this browser. Please try again.'); setMascotSignal((prev) => ({ state: 'concerned', seq: (prev?.seq ?? 0) + 1 })) }
   }
 
   async function loadVoiceNote(report: Report) {
     if (report.voiceNoteData) { setVoicePlayback((current) => ({ ...current, [report.id]: report.voiceNoteData as string })); return }
-    if (!apiBase) { setMessage('This online demo has no connected API for stored voice notes.'); return }
+    if (!apiBase) { setMessage('No connected API for stored voice notes.'); return }
     try {
       const response = await fetch(`${apiBase}/reports/${encodeURIComponent(report.id)}/voice-note`)
       if (!response.ok) throw new Error('Voice note unavailable')
@@ -291,85 +511,968 @@ function App() {
     } catch { setMessage('Could not load this audio note from the local API.') }
   }
 
-  const openReports = reports.filter((report) => report.status !== 'Resolved' && report.status !== 'Verified (demo)')
-  const suggestedAreas = [...new Set(openReports.map((report) => report.area))].sort((a, b) => openReports.filter((report) => report.area === b).length - openReports.filter((report) => report.area === a).length)
-  const areaSnapshot = ['Lunsikui', 'Grid Road', 'Dandi Road', 'Station Road'].map((areaName) => ({ areaName, reports: reports.filter((report) => report.area === areaName).length })).sort((a, b) => b.reports - a.reports)
-  const hotspotReports = reports.filter((report) => report.area === activeHotspot && (mapStatusFilter === 'All statuses' || (mapStatusFilter === 'Resolved' ? report.status === 'Resolved' || report.status === 'Verified (demo)' : report.status !== 'Resolved' && report.status !== 'Verified (demo)')))
-  const reportCopy = language === 'ગુજરાતી'
-      ? { title: 'સફાઈની સમસ્યા નોંધાવો.', intro: 'આ ડેમો report સ્થાનિક demo API અથવા browserમાં save થશે.', category: 'શું ધ્યાનમાં આવ્યું?', area: 'નજીકનો વિસ્તાર', note: 'ટૂંકી નોંધ', photo: 'ફોટો ઉમેરો', submit: 'ડેમો report save કરો', gps: 'મારું location લો' }
-    : language === 'हिन्दी'
-      ? { title: 'सफाई की समस्या दर्ज करें।', intro: 'यह डेमो रिपोर्ट स्थानीय डेमो API या ब्राउज़र में सहेजी जाएगी।', category: 'क्या समस्या है?', area: 'नज़दीकी इलाका', note: 'छोटा विवरण', photo: 'फ़ोटो जोड़ें', submit: 'डेमो रिपोर्ट सहेजें', gps: 'मेरी लोकेशन लें' }
-      : { title: 'Report a concern.', intro: 'This sample report saves to the local demo API or this browser and gets a reference number.', category: 'WHAT NEEDS ATTENTION?', area: 'NEAREST AREA', note: 'ADD A SHORT NOTE', photo: 'ADD A PHOTO', submit: 'Save demo report', gps: 'Use my location' }
+  function handleAssistantAction(action: AssistantActionType) {
+    if (action === 'garbage' || action === 'drainage' || action === 'road' || action === 'toilet') {
+      openReportVariant(action)
+    } else if (action === 'track') {
+      openModal('track')
+    } else if (action === 'map') {
+      goTo('city-map')
+    }
+  }
+
+  const hotspotReports = reports.filter((report) => {
+    const locName = (report.locality || report.area).toLowerCase()
+    const matchesArea = locName === activeHotspot.toLowerCase()
+    const matchesWard = selectedWardId === 'all' || report.wardId === selectedWardId
+    const matchesStatusFilter = mapStatusFilter === 'All statuses' || (mapStatusFilter === 'Resolved' ? report.status === 'Resolved' || report.status === 'Verified (demo)' : report.status !== 'Resolved' && report.status !== 'Verified (demo)')
+    return matchesArea && matchesWard && matchesStatusFilter
+  })
 
   const navItems = [
-    { id: 'home', label: 'Home', icon: 'home' },
-    { id: 'dashboard', label: 'City pulse', icon: 'chart' },
-    { id: 'city-map', label: 'Cleanliness map', icon: 'map' },
-    { id: 'platform', label: 'Features', icon: 'chart' },
-    { id: 'report', label: 'Report an issue', icon: 'report' },
-    { id: 'track', label: 'Track a report', icon: 'clock' },
-    { id: 'community', label: 'Community', icon: 'people' },
+    { id: 'home', label: 'Home' },
+    { id: 'dashboard', label: 'City Pulse' },
+    { id: 'city-map', label: 'City Map' },
+    { id: 'services', label: 'Report Services' },
+    { id: 'track', label: 'Track ID' },
+    { id: 'community', label: 'Community' },
   ]
 
-  return <main className="app-shell">
-    <div className="page-glow glow-a"/><div className="page-glow glow-b"/>
-    <header className="topbar glass">
-      <button className="brand" onClick={() => goTo('home')} aria-label="S.W.A.C.H. home"><span className="brand-icon">S<span>.</span></span><span><b>S.W.A.C.H.</b><small>NAVSARI · GUJARAT</small></span></button>
-      <nav className="desktop-nav" aria-label="Main navigation">{navItems.map((item) => <button key={item.id} className={section === item.id ? 'current' : ''} onClick={() => item.id === 'report' ? openModal('report') : item.id === 'track' ? openModal('track') : goTo(item.id)}>{item.label}</button>)}</nav>
-      <div className="top-actions"><span className="live-pill"><i/> {apiConnected ? 'DEMO · LOCAL API' : 'DEMO MODE · BROWSER'}</span>{user ? <button className="user-chip" onClick={() => { setUser(''); setMessage('Signed out of the local demo.') }}>{user} <span>↗</span></button> : <button className="login-btn" onClick={() => openModal('login')}>Sign in <Icon name="arrow"/></button>}<button className="mobile-menu" onClick={() => document.getElementById('mobile-nav')?.classList.toggle('is-open')} aria-label="Toggle menu">☰</button></div>
-    </header>
-    <nav className="mobile-nav glass" id="mobile-nav">{navItems.map((item) => <button key={item.id} onClick={() => { document.getElementById('mobile-nav')?.classList.remove('is-open'); item.id === 'report' ? openModal('report') : item.id === 'track' ? openModal('track') : goTo(item.id) }}>{item.label}</button>)}</nav>
+  const trackedMeta = tracked ? workflowMeta[tracked.id] : undefined
 
-    <section className="hero-section" id="home">
-      <div className="hero-photo" role="img" aria-label="Drone video of Navsari city"><video className="hero-video" autoPlay muted playsInline preload="metadata" onTimeUpdate={(event) => { if (event.currentTarget.currentTime >= 6.2) event.currentTarget.currentTime = 0 }}><source src="/navsari-drone-view.mp4" type="video/mp4"/></video></div><div className="hero-shade"/>
-    </section>
+  return (
+    <main className="app-shell">
+      <div className="page-glow glow-a" aria-hidden="true" />
+      <div className="page-glow glow-b" aria-hidden="true" />
 
-    <section className="hero-message section-wrap"><div><span className="section-label">SMART WASTE ACTION & CLEANLINESS HUB</span><h1>Let’s make Navsari <em>shine.</em></h1><p>Notice something? Take a photo, tell us where it is, and help your neighbours care for the city we share.</p></div><div className="hero-message-actions"><button className="button-primary" onClick={() => openModal('report')}><Icon name="report"/> Report a concern <Icon name="arrow"/></button><button className="button-glass" onClick={() => goTo('dashboard')}>Explore the city pulse <span>↓</span></button></div></section>
+      {/* Floating Liquid Glass Navbar */}
+      <header className="topbar glass">
+        <button className="brand" onClick={() => goTo('home')} aria-label="S.W.A.C.H. Navsari home">
+          <BrandLogo size="sm" />
+        </button>
 
-    <section className="intro-strip" id="dashboard"><div><span className="section-label">NAVSARI AT A GLANCE</span><h2>See the bigger picture.</h2><p>A community dashboard concept, using clearly marked sample information.</p></div><div className="metric-card glass"><span className="metric-symbol">◉</span><span><small>Reports in this demo</small><strong>{reports.length.toString().padStart(2, '0')}</strong></span><i>LOCAL</i></div><div className="metric-card glass"><span className="metric-symbol orange">⌁</span><span><small>Sample areas to explore</small><strong>04</strong></span><i>DEMO</i></div><div className="metric-card glass"><span className="metric-symbol green">↗</span><span><small>Ways to take part</small><strong>03</strong></span><i>OPEN</i></div></section>
+        <nav className="desktop-nav" aria-label="Main navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              className={section === item.id ? 'current' : ''}
+              onClick={() => (item.id === 'track' ? openModal('track') : goTo(item.id))}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-    {user && <section className="role-dashboard section-wrap" aria-label={`${role} demo dashboard`}>
-      <div className="section-heading"><div><span className="section-label">SIGNED IN AS {role.toUpperCase()}</span><h2>{role === 'Citizen' ? `Welcome, ${user}.` : role === 'Sanitation Worker' ? 'Your neighbourhood worklist.' : 'City operations overview.'}</h2><p>Role-based preview · saved in the local demo API when connected, otherwise this browser.</p></div><span className="sample-badge"><i/> LOCAL DEMO</span></div>
-      <div className="role-summary-grid"><article className="role-summary glass"><small>{role === 'Citizen' ? 'COMMUNITY REPORTS' : 'OPEN ITEMS'}</small><strong>{role === 'Citizen' ? reports.length : openReports.length}</strong><span>{role === 'Citizen' ? 'Example and locally submitted reports' : 'Sample items awaiting attention'}</span></article><article className="role-summary glass"><small>RESOLVED IN THIS PREVIEW</small><strong>{reports.filter((report) => report.status === 'Resolved').length}</strong><span>Demo status changes only</span></article><article className="role-summary glass role-action"><small>TAKE ACTION</small><div>{role === 'Citizen' ? <button className="button-primary" onClick={() => openModal('report')}>Create a report <Icon name="arrow"/></button> : <button className="button-primary" onClick={() => goTo('city-map')}>{role === 'Sanitation Worker' ? 'View neighbourhood map' : 'Review city map'} <Icon name="arrow"/></button>}</div></article></div>
-      <div className="role-worklist glass"><div className="card-heading"><div><span className="micro-label">{role === 'Citizen' ? 'REPORT ACTIVITY' : role === 'Sanitation Worker' ? 'WORKER TASK PREVIEW' : 'ADMIN REVIEW QUEUE'}</span><h3>{role === 'Citizen' ? 'Recent community reports' : role === 'Sanitation Worker' ? 'Items to review' : 'All sample reports'}</h3></div><button className="subtle-button" onClick={() => openModal('track')}>Track by ID <Icon name="arrow"/></button></div>
-        <div className="role-report-list">{(role === 'Citizen' ? reports.slice(0, 5) : role === 'Sanitation Worker' ? openReports.slice(0, 5) : reports.slice(0, 7)).map((report) => <article className="role-report-row" key={report.id}><span className="role-report-mark"><Icon name="pin"/></span><span className="role-report-main"><b>{report.category}</b><small>{report.id} · {report.area} · {report.date}{proofPhotoNames[report.id] ? ` · Proof: ${proofPhotoNames[report.id]}` : ''}</small></span><span className="role-report-status">{report.status}</span>{role === 'Citizen' ? <button className="row-action" onClick={() => { setQuery(report.id); openModal('track') }}>Details <Icon name="arrow"/></button> : role === 'Sanitation Worker' ? <label className="proof-upload">{proofPhotoNames[report.id] ? 'Proof added ✓' : 'Resolve + photo'}<input type="file" accept="image/*" onChange={(event) => addCompletionProof(report.id, event.target.files?.[0])}/></label> : <select aria-label={`Update status for ${report.id}`} value={report.status === 'Received (demo)' ? 'Received (demo)' : report.status} onChange={(event) => updateReportStatus(report.id, event.target.value)}><option>Received (demo)</option><option>Crew assigned</option><option>In progress</option><option>Resolved</option><option value="Verified (demo)" disabled={!report.afterImage}>Verified (demo) · needs after-photo</option></select>}</article>)}</div>
-        {role === 'Sanitation Worker' && <div className="route-preview"><span className="micro-label">SUGGESTED VISIT ORDER · SAMPLE PRIORITY</span><div>{suggestedAreas.slice(0, 4).map((place, index) => <span key={place}><b>{String(index + 1).padStart(2, '0')}</b>{place}</span>)}</div><small>Prioritised by pending sample report count, not road distance. No route optimization service is connected.</small></div>}
-        {role === 'Municipal Admin' && <><div className="ward-board"><div><span className="micro-label">AREA ACTIVITY · SAMPLE RANKING</span><small>Counts show example reports by area; no official 13-ward dataset is connected.</small></div>{areaSnapshot.map((item, index) => <div className="ward-row" key={item.areaName}><b>0{index + 1}</b><span>{item.areaName}<i style={{ width: `${Math.max(4, Math.min(100, item.reports * 16))}%` }}/></span><strong>{item.reports}</strong></div>)}</div><div className="feedback-review"><div className="card-heading"><div><span className="micro-label">SUGGESTIONS DESK · LOCAL API</span><h3>Recent citizen feedback</h3></div><button className="subtle-button" onClick={() => fetch(`${apiBase}/feedback`).then((response) => response.json()).then((items: { reportId: string; rating: number; note: string; createdAt: string }[]) => setFeedbackItems(items)).catch(() => setMessage('Could not refresh feedback; local API is unavailable.'))}>Refresh <Icon name="arrow"/></button></div>{feedbackItems.filter((item) => item.note.trim()).length ? feedbackItems.filter((item) => item.note.trim()).slice(0, 5).map((item, index) => <div className="feedback-row" key={`${item.reportId}-${item.createdAt}-${index}`}><span>{'★'.repeat(item.rating)}<small>{item.reportId}</small></span><p>{item.note}</p></div>) : <p className="empty-note">No sample suggestions received yet.</p>}<small className="role-note">Feedback is saved in this local demo database and is not sent to a municipal office.</small></div></>}
-        {role === 'Citizen' && <button className="feedback-cta" onClick={() => openModal('feedback')}>Rate a resolved report or leave a suggestion <Icon name="arrow"/></button>}
-        <p className="role-note">Status edits are a prototype saved locally. They do not notify workers or update any municipal system.</p>
-      </div>
-    </section>}
+        <div className="top-actions">
+          <span className="live-pill">
+            <i /> {apiConnected ? 'SQLITE API' : 'LOCAL DEMO'}
+          </span>
 
-    <section className="dashboard-section section-wrap"><div className="section-heading"><div><span className="section-label">THE NEIGHBOURHOOD VIEW</span><h2>A city that looks out for itself.</h2><p>Explore the sample map and see the kinds of details a real city dashboard could bring together.</p></div><span className="sample-badge"><i/> ILLUSTRATIVE SAMPLE DATA</span></div>
-      <div className="dashboard-grid"><article className="map-card glass" id="city-map"><div className="card-heading"><div><span className="micro-label">LIVE STREET MAP · GOOGLE MAPS</span><h3>Navsari and nearby roads</h3></div><a className="icon-button map-open" href="https://www.google.com/maps/@20.94237,72.92467,17z" target="_blank" rel="noreferrer" aria-label="Open full map in Google Maps">↗</a></div><div className="map-canvas real-map"><iframe title="Interactive Google Map of Navsari" loading="lazy" src="https://maps.google.com/maps?q=20.94237%2C72.92467&amp;z=17&amp;ie=UTF8&amp;iwloc=&amp;output=embed"/><a className="map-watermark" href="https://www.google.com/maps/@20.94237,72.92467,17z" target="_blank" rel="noreferrer">GOOGLE MAPS · NAVSARI</a></div><div className="map-footer"><span><i className="legend-dot mint"/> Zoom in for small lanes &amp; mapped shops</span><a className="map-full-link" href="https://www.google.com/maps/@20.94237,72.92467,17z" target="_blank" rel="noreferrer">Open full map <Icon name="arrow"/></a></div><div className="map-area-list"><span>SAMPLE AREA FILTERS</span>{['Lunsikui', 'Grid Road', 'Dandi Road', 'Station Road'].map((place) => <button key={place} className={activeHotspot === place ? 'active' : ''} onClick={() => setActiveHotspot(place)}>{place}<small>{reports.filter((report) => report.area === place).length.toString().padStart(2, '0')}</small></button>)}</div></article>
-      <article className="hotspot-card glass"><div className="card-heading"><div><span className="micro-label">SAMPLE REPORTS · {activeHotspot.toUpperCase()}</span><h3>{activeHotspot}</h3></div><span className="status-chip"><i/> DEMO DATA</span></div><p className="hotspot-copy">The street map is real; reports are sample summaries and are not pinned to actual complaint coordinates.</p><div className="map-status-filters"><span>STATUS FILTER</span>{(['All statuses', 'Open', 'Resolved'] as const).map((filter) => <button key={filter} className={mapStatusFilter === filter ? 'active' : ''} aria-pressed={mapStatusFilter === filter} onClick={() => setMapStatusFilter(filter)}>{filter}</button>)}</div><div className="hotspot-count"><span className="count-ring">{hotspotReports.length.toString().padStart(2, '0')}</span><span><b>Matching sample reports</b><small>Area · {mapStatusFilter.toLowerCase()}</small></span></div><div className="divider"/><div className="mini-list">{hotspotReports.slice(0, 4).map((report) => <button key={report.id} onClick={() => { setQuery(report.id); openModal('track') }}><span className="mini-bullet"/><span><b>{report.category}</b><small>{report.id} · {report.status}</small></span><Icon name="arrow"/></button>)}{!hotspotReports.length && <p className="empty-note">No sample reports match this area and status filter.</p>}</div></article></div>
-    </section>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          >
+            <Icon name={theme === 'light' ? 'moon' : 'sun'} />
+            <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+          </button>
 
-    <section className="feature-band"><div className="section-wrap feature-inner"><div className="feature-copy"><span className="section-label">A CLEARER PICTURE</span><h2>From a street photo<br/>to a shared response.</h2><p>Make it easy to share what needs attention. Add a photo, a nearby area, and a short note. Your demo submission gets a reference number you can use to follow it here.</p><button className="button-primary" onClick={() => openModal('report')}>Start a report <Icon name="arrow"/></button></div><div className="feature-photo-card glass"><img src={nmcImages.clock} alt="Navsari Clock Tower and surrounding street" loading="lazy"/><div className="feature-photo-overlay"><span>NAVSARI LANDMARK</span><b>Our city, seen by the people who live here.</b></div><div className="glass-scan"><span className="scan-icon"><Icon name="camera"/></span><span><b>Photo review</b><small>Image checks preview · AI not connected</small></span><i>PREVIEW</i></div></div><div className="photo-credit-small">CLOCK TOWER · NAVSARI <span>PHOTO: NAVSARI MUNICIPAL CORPORATION</span></div></div></section>
+          {user ? (
+            <button
+              className="user-chip"
+              onClick={() => {
+                setUser('')
+                setMessage('Signed out of the local demo.')
+              }}
+            >
+              {user} · {role.split(' ')[0]} <span>↗</span>
+            </button>
+          ) : (
+            <button className="login-btn" onClick={() => openModal('login')}>
+              Sign in <Icon name="arrow" />
+            </button>
+          )}
 
-    <section className="deck-features section-wrap" id="platform"><div className="section-heading"><div><span className="section-label">THE SWACH REPORTING LOOP</span><h2>One clear path from report to review.</h2><p>Explore the capabilities proposed in the project deck. Connected AI, WhatsApp and municipal workflows are represented as a local prototype only.</p></div><span className="sample-badge"><i/> PROTOTYPE FEATURES</span></div><div className="deck-feature-grid"><article className="deck-feature-card glass"><span className="deck-feature-icon">01</span><span className="micro-label">TRILINGUAL · GUIDED INTAKE</span><h3>Speak the way you’re comfortable.</h3><p>Choose Gujarati, Hindi or English in the guided report. Add a photo, note, browser location, or an audio note file.</p><button onClick={() => { setLanguage('ગુજરાતી'); setQrSource(false); openModal('report') }}>Try Gujarati report <Icon name="arrow"/></button></article><article className="deck-feature-card glass"><span className="deck-feature-icon cyan">02</span><span className="micro-label">PUBLIC LOCATION · QR SCAN</span><h3>Start from a tagged location.</h3><p>Scan standard QR codes on supported browsers; an area name can preselect the report area. The municipal public-bin tag directory is not connected yet.</p><button onClick={() => { setQrScanMessage(''); setQrSource(true); setArea('Station Road'); openModal('report') }}>Try QR-tag report <Icon name="arrow"/></button></article><article className="deck-feature-card glass"><span className="deck-feature-icon violet">03</span><span className="micro-label">AI · HUMAN REVIEW</span><h3>Keep evidence with the task.</h3><p>Workers can attach an after-photo while resolving a sample task. AI comparison and official verification require external services and authorized reviewers.</p><button onClick={() => { setRole('Sanitation Worker'); user ? goTo('dashboard') : openModal('login') }}>Preview worker flow <Icon name="arrow"/></button></article><article className="deck-feature-card glass"><span className="deck-feature-icon amber">04</span><span className="micro-label">WARD · FEEDBACK · ROUTES</span><h3>See patterns, listen and respond.</h3><p>Role dashboards show sample area pulse, grouped visit suggestions, report statuses and a feedback entry point.</p><button onClick={() => { setRole('Municipal Admin'); user ? goTo('dashboard') : openModal('login') }}>Preview admin flow <Icon name="arrow"/></button></article></div><div className="integration-note glass"><span>WHATSAPP-FIRST CONCEPT</span><p>The deck proposes WhatsApp Cloud API, Supabase, AI services and official municipal approval. This browser demo does not send WhatsApp messages, call AI, authenticate accounts or update municipal records.</p><button onClick={() => openModal('login')}>Choose a demo role <Icon name="arrow"/></button></div></section>
+          <button
+            className="mobile-menu"
+            onClick={() => document.getElementById('mobile-nav')?.classList.toggle('is-open')}
+            aria-label="Toggle menu"
+          >
+            ☰
+          </button>
+        </div>
+      </header>
 
-    <section className="workflow-section section-wrap" id="report"><div className="section-heading centered"><div><span className="section-label">THREE SIMPLE STEPS</span><h2>Care, made easier.</h2></div></div><div className="workflow-grid"><button className="workflow-card glass" onClick={() => openModal('report')}><span className="step-no">01</span><span className="workflow-icon"><Icon name="camera"/></span><strong>Share what you see</strong><small>Add a photo and note what needs attention.</small><span className="workflow-go">Open report form <Icon name="arrow"/></span></button><button className="workflow-card glass" onClick={() => openModal('track')}><span className="step-no">02</span><span className="workflow-icon amber"><Icon name="clock"/></span><strong>Keep track</strong><small>Look up a demo report by its reference number.</small><span className="workflow-go">Track a report <Icon name="arrow"/></span></button><button className="workflow-card glass" onClick={() => goTo('community')}><span className="step-no">03</span><span className="workflow-icon blue"><Icon name="people"/></span><strong>Show up together</strong><small>Find a local activity and mark your interest.</small><span className="workflow-go">Meet the community <Icon name="arrow"/></span></button></div></section>
+      <nav className="mobile-nav glass" id="mobile-nav" aria-label="Mobile navigation">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => {
+              document.getElementById('mobile-nav')?.classList.remove('is-open')
+              if (item.id === 'track') openModal('track')
+              else goTo(item.id)
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+        <button
+          onClick={() => {
+            document.getElementById('mobile-nav')?.classList.remove('is-open')
+            openReportVariant('garbage')
+          }}
+        >
+          Report Garbage
+        </button>
+        <button
+          onClick={() => {
+            document.getElementById('mobile-nav')?.classList.remove('is-open')
+            setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+          }}
+        >
+          {theme === 'light' ? '🌙 Dark Mode' : '☀️ Light Mode'}
+        </button>
+      </nav>
 
-    <section className="tracking-section" id="track"><div className="section-wrap track-inner"><div><span className="section-label">YOUR REPORT, YOUR REFERENCE</span><h2>Wondering what happened next?</h2><p>Enter a reference from this demo or open a report to see its sample progress.</p></div><form className="track-search glass" onSubmit={(event) => { event.preventDefault(); openModal('track') }}><Icon name="clock"/><input aria-label="Report reference" placeholder="Try SW-2048" value={query} onChange={(event) => setQuery(event.target.value)} /><button className="button-primary" type="submit">Find report <Icon name="arrow"/></button></form><div className="track-hint"><span>EXAMPLE REFERENCES</span>{initialReports.map((report) => <button key={report.id} onClick={() => { setQuery(report.id); openModal('track') }}>{report.id}</button>)}</div></div></section>
+      {/* Hero Video Showcase */}
+      <section className="hero-section" id="home">
+        <div
+          className="hero-photo"
+          style={{ backgroundImage: `url("${nmcImages.clock}")` }}
+          role="img"
+          aria-label="Aerial view of Navsari city"
+        >
+          <video
+            className={`hero-video${videoLoaded ? ' is-ready' : ''}`}
+            poster={nmcImages.clock}
+            autoPlay
+            muted
+            playsInline
+            preload="metadata"
+            onCanPlay={() => setVideoLoaded(true)}
+            onTimeUpdate={(event) => {
+              if (event.currentTarget.currentTime >= 6.2) event.currentTarget.currentTime = 0
+            }}
+          >
+            <source src="/navsari-drone-view.mp4" type="video/mp4" />
+          </video>
+        </div>
+        <div className="hero-shade" />
+        <div className="hero-badge-overlay glass">
+          <BrandLogo size="md" subtitle="SYSTEMATIC WASTE ACTION & CLEANLINESS HUB" />
+        </div>
+      </section>
 
-    <section className="community-section section-wrap" id="community"><div className="section-heading"><div><span className="section-label">GOOD THINGS HAPPEN TOGETHER</span><h2>Meet the neighbourhood.</h2><p>Sample activities to show how a community corner could work.</p></div><button className="subtle-button" onClick={() => openModal('activity')}>Suggest an activity <Icon name="arrow"/></button></div><div className="community-grid"><article className="community-photo glass"><img src={nmcImages.lake} alt="Doli Talav public promenade in Navsari" loading="lazy"/><div className="community-photo-shade"/><div className="community-photo-caption"><span>OUR SHARED SPACES</span><h3>Every corner<br/>can feel cared for.</h3><button onClick={() => openModal('report')}>Help care for yours <Icon name="arrow"/></button></div></article><article className="activity-card glass"><div className="activity-head"><span className="activity-icon">✳</span><span className="status-chip">SAMPLE ACTIVITY</span></div><span className="activity-date">SATURDAY · 8:00 AM</span><h3>Neighbourhood clean-up</h3><p>A friendly morning walk to spot litter and share ideas for keeping the lane tidy.</p><div className="activity-meta"><span><Icon name="pin"/> Lunsikui · example</span><span>{joined.includes('cleanup') ? 'You’re interested' : 'Community preview'}</span></div><button className={joined.includes('cleanup') ? 'join-button joined' : 'join-button'} onClick={() => setJoined((items) => items.includes('cleanup') ? items.filter((item) => item !== 'cleanup') : [...items, 'cleanup'])}>{joined.includes('cleanup') ? '✓ Interested · undo' : 'I’m interested'} <Icon name="arrow"/></button></article><article className="activity-card glass alternate"><div className="activity-head"><span className="activity-icon amber">⌁</span><span className="status-chip">SAMPLE ACTIVITY</span></div><span className="activity-date">SUNDAY · 5:30 PM</span><h3>Ideas for a greener street</h3><p>Meet neighbours, trade small ideas, and imagine a more welcoming public space.</p><div className="activity-meta"><span><Icon name="pin"/> Dandi Road · example</span><span>{joined.includes('ideas') ? 'You’re interested' : 'Community preview'}</span></div><button className={joined.includes('ideas') ? 'join-button joined' : 'join-button'} onClick={() => setJoined((items) => items.includes('ideas') ? items.filter((item) => item !== 'ideas') : [...items, 'ideas'])}>{joined.includes('ideas') ? '✓ Interested · undo' : 'I’m interested'} <Icon name="arrow"/></button></article></div></section>
+      {/* Hero Headline & Direct Action Launchers */}
+      <section className="hero-message section-wrap">
+        <div>
+          <span className="section-label">NAVSARI MUNICIPAL CLEANLINESS PLATFORM</span>
+          <h1>
+            Let’s make Navsari <em>shine.</em>
+          </h1>
+          <p>
+            Choose a dedicated civic service below, auto-detect your GPS ward and locality, and follow every response on a live city-wide map.
+          </p>
+        </div>
+        <div className="hero-message-actions">
+          <button className="button-primary" onClick={() => openReportVariant('garbage')}>
+            <Icon name="report" /> Report Garbage <Icon name="arrow" />
+          </button>
+          <button className="button-glass" onClick={() => openReportVariant('drainage')}>
+            Drainage Issue
+          </button>
+          <button className="button-glass" onClick={() => goTo('city-map')}>
+            Explore Map <span>↓</span>
+          </button>
+        </div>
+      </section>
 
-    <section className="closing-cta"><div className="closing-backdrop" style={{ backgroundImage: `url("${nmcImages.clock}")` }}/><div className="closing-content"><span className="section-label">ONE CITY. MANY SMALL ACTS.</span><h2>There’s a place for<br/><em>you in this story.</em></h2><p>Start with a concern, a good idea, or simply showing up.</p><button className="button-primary" onClick={() => openModal('report')}>Take your first step <Icon name="arrow"/></button></div></section>
+      {/* City-Wide Pulse Metrics */}
+      <section className="intro-strip" id="dashboard">
+        <div>
+          <span className="section-label">NAVSARI CITY-WIDE COVERAGE</span>
+          <h2>One unified civic platform.</h2>
+          <p>
+            Supporting all 13 Navsari Municipal Corporation wards and verified localities across PINs 396445, 396450, 396427, and 396424.
+          </p>
+        </div>
+        <div className="metric-card glass">
+          <span className="metric-symbol">◉</span>
+          <span>
+            <small>Reports tracked</small>
+            <strong>{reports.length.toString().padStart(2, '0')}</strong>
+          </span>
+          <i>SYNCED</i>
+        </div>
+        <div className="metric-card glass">
+          <span className="metric-symbol orange">⌁</span>
+          <span>
+            <small>Verified localities</small>
+            <strong>{localities.length.toString().padStart(2, '0')}</strong>
+          </span>
+          <i>NAVSARI</i>
+        </div>
+        <div className="metric-card glass">
+          <span className="metric-symbol green">↗</span>
+          <span>
+            <small>Official NMC wards</small>
+            <strong>{wards.length.toString().padStart(2, '0')}</strong>
+          </span>
+          <i>CITY</i>
+        </div>
+      </section>
 
-    <footer className="footer"><button className="brand footer-brand" onClick={() => goTo('home')}><span className="brand-icon">S<span>.</span></span><span><b>S.W.A.C.H.</b><small>NAVSARI · GUJARAT</small></span></button><p>Community experience concept · Sample data only · Not connected to a municipal service.</p><div><button onClick={() => openModal('login')}>Sign in</button><button onClick={() => goTo('home')}>Back to top ↑</button></div></footer>
+      {/* Authenticated Role Dashboard (Citizen / Officer / Worker / Admin) */}
+      {user && (
+        <Suspense fallback={<section className="section-wrap"><div className="loc-status-banner">Loading {role} dashboard…</div></section>}>
+          <RoleDashboards
+            role={role}
+            user={user}
+            reports={reports}
+            wards={wards}
+            localities={localities}
+            workflowMeta={workflowMeta}
+            proofPhotoNames={proofPhotoNames}
+            feedbackItems={feedbackItems}
+            apiConnected={apiConnected}
+            onOpenReportForm={openReportVariant}
+            onOpenTrack={(id) => {
+              if (id) setQuery(id)
+              openModal('track')
+            }}
+            onOpenFeedback={() => openModal('feedback')}
+            onGoToMap={(wardId, locName) => {
+              if (wardId !== undefined) setSelectedWardId(wardId)
+              if (locName) setActiveHotspot(locName)
+              goTo('city-map')
+            }}
+            onUpdateStatus={updateReportStatus}
+            onAddCompletionProof={addCompletionProof}
+            onUpdateWorkflowMeta={(id, patch) => {
+              setWorkflowMeta((prev) => ({
+                ...prev,
+                [id]: {
+                  ...(prev[id] ?? { department: inferDepartment('Street litter'), priority: 'Normal' }),
+                  ...patch,
+                },
+              }))
+            }}
+            onWardsChange={setWards}
+            onLocalitiesChange={setLocalities}
+            onReportsRefresh={() => {
+              if (!apiBase) return
+              void fetch(`${apiBase}/reports`)
+                .then((r) => (r.ok ? (r.json() as Promise<Report[]>) : null))
+                .then((rows) => { if (rows) setReports(rows) })
+            }}
+            onRefreshFeedback={() => {
+              void fetch(`${apiBase}/feedback`)
+                .then((r) => r.json() as Promise<{ reportId: string; rating: number; note: string; createdAt: string }[]>)
+                .then((items) => setFeedbackItems(items))
+                .catch(() => setMessage('Could not refresh feedback; local API is unavailable.'))
+            }}
+            onNotify={setMessage}
+          />
+        </Suspense>
+      )}
 
-    {modal && <div className="modal-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal() }}><section className="dialog glass" role="dialog" aria-modal="true" aria-label={modal === 'report' ? 'Report a concern' : modal === 'track' ? 'Track report' : modal === 'login' ? 'Sign in' : modal === 'feedback' ? 'Rate a report or leave a suggestion' : modal === 'assistant' ? 'Guided reporting preview' : 'Suggest an activity'}><button className="dialog-close" onClick={closeModal} aria-label="Close"><Icon name="close"/></button>
-      {modal === 'login' && <><div className="dialog-heading"><span className="section-label">WELCOME TO S.W.A.C.H.</span><h2>{user ? 'You’re signed in.' : 'Step into the community.'}</h2><p>Sign-in is a local demo. No account or municipal service is connected.</p></div><div className="role-picker"><span className="field-caption">CHOOSE YOUR DEMO ROLE</span>{roleOptions.map((option) => <button key={option} className={role === option ? 'chosen' : ''} onClick={() => setRole(option)}>{option}</button>)}</div><form className="dialog-form" onSubmit={signIn}><label className="field-caption" htmlFor="signin-email">EMAIL</label><input id="signin-email" name="email" type="email" placeholder="you@example.com" required/><label className="field-caption" htmlFor="signin-password">PASSWORD</label><input id="signin-password" name="password" type="password" minLength={8} placeholder="At least 8 characters" required/><button className="button-primary full" type="submit">Continue as {role} <Icon name="arrow"/></button></form>{message && <p className="inline-success">{message}</p>}</>}
-      {modal === 'report' && <><div className="dialog-heading"><span className="section-label">CITIZEN EXPERIENCE · DEMO</span><h2>{reportCopy.title}</h2><p>{reportCopy.intro}</p></div><div className="language-picker" aria-label="Report language">{(['English', 'ગુજરાતી', 'हिन्दी'] as const).map((item) => <button type="button" key={item} className={language === item ? 'chosen' : ''} onClick={() => setLanguage(item)}>{item}</button>)}</div>{qrSource && <div className="qr-preview"><b>QR-tag reporting · prototype</b><small>Scanned content can choose an area. The city's bin-tag directory is not connected.</small><button type="button" className="location-button" onClick={qrScanning ? stopQrScan : startQrScan}>{qrScanning ? 'Stop camera scan' : 'Scan QR with camera'}</button><video className="qr-camera-preview" ref={qrVideoRef} autoPlay playsInline muted hidden={!qrScanning}/>{qrScanMessage && <small className="voice-ready">{qrScanMessage}</small>}</div>}<form className="dialog-form report-form" onSubmit={submitReport}><label className="field-caption" htmlFor="issue-category">{reportCopy.category}</label><select id="issue-category" value={category} onChange={(event) => setCategory(event.target.value)}><option>Street litter</option><option>Overflowing bin</option><option>Missed collection</option><option>Illegal dumping</option><option>Other cleanliness concern</option></select><label className="field-caption" htmlFor="issue-area">{reportCopy.area}</label><select id="issue-area" value={area} onChange={(event) => setArea(event.target.value)}><option>Lunsikui</option><option>Grid Road</option><option>Dandi Road</option><option>Station Road</option><option>Other area</option></select><div className="location-row"><button type="button" className="location-button" onClick={locateMe}><Icon name="pin"/> {reportCopy.gps}</button><span>{location || 'Optional · browser location permission required'}</span></div><label className="field-caption" htmlFor="issue-details">{reportCopy.note}</label><textarea id="issue-details" value={details} onChange={(event) => setDetails(event.target.value)} placeholder="What did you notice? / તમે શું જોયું?" rows={3} required/><button type="button" className="category-suggest" onClick={suggestCategory}>Suggest a category from keywords <Icon name="arrow"/></button><label className="field-caption" htmlFor="issue-photo">{reportCopy.photo} <small>Optional · image up to 8 MB</small></label><label className="upload-box" htmlFor="issue-photo">{photo ? <img src={photo} alt="Selected report preview"/> : <><span><Icon name="camera"/></span><b>Choose a photo</b><small>Image checks are a preview; AI is not connected.</small></>}<input id="issue-photo" type="file" accept="image/*" onChange={(event) => choosePhoto(event.target.files?.[0])}/></label><label className="field-caption" htmlFor="voice-note">VOICE NOTE <small>Optional · audio up to 1 MB; speech transcription is not connected</small></label><input id="voice-note" className="audio-input" type="file" accept="audio/*" onChange={(event) => chooseVoiceNote(event.target.files?.[0])}/>{voiceNoteName && <small className="voice-ready">Audio ready for upload: {voiceNoteName}</small>}{message && <p className="inline-success">{message}</p>}<button className="button-primary full" type="submit">{reportCopy.submit} <Icon name="arrow"/></button></form></>}
-      {modal === 'track' && <><div className="dialog-heading"><span className="section-label">REPORT FOLLOW-UP · DEMO</span><h2>Track a report.</h2><p>Try SW-2048, SW-2039, SW-2026, or a reference created in this browser.</p></div><form className="track-dialog-form" onSubmit={(event) => event.preventDefault()}><input aria-label="Report reference number" placeholder="Enter reference, e.g. SW-2048" value={query} onChange={(event) => setQuery(event.target.value)}/><button className="button-primary" type="submit">Search <Icon name="arrow"/></button></form>{tracked ? <div className="report-result"><div className="result-top"><span>{tracked.id}</span><span className="status-chip"><i/>{tracked.status}</span></div><h3>{tracked.category}</h3><p>{tracked.area} · {tracked.date}{tracked.source ? ` · ${tracked.source}` : ''}</p>{(tracked.image || tracked.afterImage) && <div className="evidence-pair">{tracked.image && <figure><img className="tracked-photo" src={tracked.image} alt="Before photo attached to demo report"/><figcaption>BEFORE · CITIZEN PHOTO</figcaption></figure>}{tracked.afterImage && <figure><img className="tracked-photo" src={tracked.afterImage} alt="After photo attached as demo completion proof"/><figcaption>AFTER · WORKER PHOTO</figcaption></figure>}</div>}<div className="progress-line"><i className="done"/><i className={tracked.status === 'Received (demo)' ? '' : 'done'}/><i className={tracked.status === 'Resolved' || tracked.status === 'Verified (demo)' ? 'done' : ''}/></div><div className="progress-labels"><span>Received</span><span>In progress</span><span>Resolved</span></div>{(tracked.status === 'Resolved' || tracked.status === 'Verified (demo)') && <button className="feedback-cta" onClick={() => openModal('feedback')}>Rate this report <Icon name="arrow"/></button>}<small className="demo-disclaimer">Example status only. There is no live municipal complaint connection.</small></div> : <div className="not-found"><span>⌕</span><b>{query ? 'No report with that reference.' : 'Enter a report reference to begin.'}</b><small>{query ? 'Check the number or try one of the sample references.' : 'New demo reports appear here after you submit the form.'}</small></div>}{message && <p className="inline-success">{message}</p>}</>}
-      {modal === 'track' && tracked?.location && <p className="track-location-note">Optional location captured: {tracked.location}</p>}
-      {modal === 'track' && tracked?.voiceNoteName && <div className="voice-track"><span><b>Voice note saved</b><small>{tracked.voiceNoteName} · transcription unavailable</small></span><button type="button" className="location-button" onClick={() => tracked && loadVoiceNote(tracked)}>Load audio</button>{voicePlayback[tracked.id] && <audio controls src={voicePlayback[tracked.id]}/>}</div>}
-      {modal === 'activity' && <><div className="dialog-heading"><span className="section-label">COMMUNITY IDEAS · DEMO</span><h2>Suggest an activity.</h2><p>This local preview stores nothing publicly; share a sample idea to see the confirmation state.</p></div><form className="dialog-form" onSubmit={(event) => { event.preventDefault(); setMessage(`“${activityName}” is saved as a local demo suggestion.`) }}><label className="field-caption" htmlFor="activity-name">ACTIVITY IDEA</label><input id="activity-name" value={activityName} onChange={(event) => setActivityName(event.target.value)} placeholder="e.g. A cleaner lane together" required/><label className="field-caption" htmlFor="activity-area">AREA</label><select id="activity-area"><option>Lunsikui</option><option>Grid Road</option><option>Dandi Road</option><option>Station Road</option></select><button className="button-primary full" type="submit">Save sample idea <Icon name="arrow"/></button></form>{message && <p className="inline-success">{message}</p>}</>}
-      {modal === 'feedback' && <><div className="dialog-heading"><span className="section-label">CITIZEN FEEDBACK · DEMO</span><h2>How did we do?</h2><p>Rate a sample report or leave a suggestion for this concept. Saved in the local demo API or this browser.</p></div><form className="dialog-form" onSubmit={saveFeedback}><label className="field-caption" htmlFor="feedback-report">REPORT REFERENCE</label><select id="feedback-report" value={query} onChange={(event) => setQuery(event.target.value)}><option value="">General suggestion</option>{reports.map((report) => <option key={report.id} value={report.id}>{report.id} · {report.category}</option>)}</select><span className="field-caption">SATISFACTION RATING</span><div className="rating-stars" role="group" aria-label="Select a rating from one to five">{[1, 2, 3, 4, 5].map((star) => <button type="button" key={star} aria-label={`${star} star${star > 1 ? 's' : ''}`} aria-pressed={feedbackRating === star} className={feedbackRating >= star ? 'selected' : ''} onClick={() => setFeedbackRating(star)}>★</button>)}</div><label className="field-caption" htmlFor="feedback-note">SUGGESTION OR COMMENT</label><textarea id="feedback-note" value={feedbackNote} onChange={(event) => setFeedbackNote(event.target.value)} rows={3} placeholder="What could work better?"/><button className="button-primary full" type="submit">Save demo feedback <Icon name="arrow"/></button></form>{feedbackSaved && <p className="inline-success">Feedback saved locally. No municipal team has received it.</p>}{message && <p className="inline-success">{message}</p>}</>}
-    </section></div>}
-    {message && !modal && <button className="toast" onClick={() => setMessage('')}>{message}<Icon name="close"/></button>}
-  </main>
+      {/* Interactive Navsari Map Section */}
+      <section className="dashboard-section section-wrap">
+        <div className="section-heading">
+          <div>
+            <span className="section-label">CITY-WIDE LOCATION INTELLIGENCE</span>
+            <h2>All of Navsari, one interactive map.</h2>
+            <p>
+              Default 2D Google Maps-style view with optional 3D buildings, live GPS detection, smart PIN/street search, and click-to-pin reporting.
+            </p>
+          </div>
+          <span className="sample-badge">
+            <i /> {localities.length} VERIFIED LOCALITIES
+          </span>
+        </div>
+
+        <div className="dashboard-grid">
+          <article className="map-card glass" id="city-map">
+            <div className="card-heading">
+              <div>
+                <span className="micro-label">INTERACTIVE NAVSARI MAP · 2D DEFAULT / 3D VIEW</span>
+                <h3>Navsari Municipal Area ({wards.length} wards)</h3>
+              </div>
+              <a
+                className="icon-button map-open"
+                href="https://www.openstreetmap.org/?mlat=20.9467&mlon=72.9270#map=13"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Open Navsari in OpenStreetMap"
+              >
+                ↗
+              </a>
+            </div>
+            <div className="map-canvas real-map maplibre-host">
+              <Suspense fallback={<div className="loc-status-banner">Loading interactive Navsari map…</div>}>
+                <MapView
+                  reports={reports}
+                  wards={wards}
+                  localities={localities}
+                  activeHotspot={activeHotspot}
+                  selectedWardId={selectedWardId}
+                  onWardSelect={setSelectedWardId}
+                  onHotspotSelect={setActiveHotspot}
+                  mapStatusFilter={mapStatusFilter}
+                  onMarkerSelect={(id) => setQuery(id)}
+                  onTrackReport={(id) => {
+                    setQuery(id)
+                    openModal('track')
+                  }}
+                  onUseDetectedLocation={(loc) => {
+                    setPickedLocation(loc)
+                    setLocationConfirmed(true)
+                    setArea(loc.nearestLocality?.name || loc.detectedArea)
+                    setReportAddress(loc.formattedAddress)
+                    openReportVariant('garbage')
+                  }}
+                />
+              </Suspense>
+            </div>
+            <div className="map-footer">
+              <span>
+                <i className="legend-dot mint" /> Toggle 2D/3D · search roads/PIN · click Pick Pin or Use My Location
+              </span>
+              <a
+                className="map-full-link"
+                href="https://www.openstreetmap.org/?mlat=20.9467&mlon=72.9270#map=13"
+                target="_blank"
+                rel="noreferrer"
+              >
+                OpenStreetMap <Icon name="arrow" />
+              </a>
+            </div>
+          </article>
+
+          <article className="hotspot-card glass">
+            <div className="card-heading">
+              <div>
+                <span className="micro-label">LOCALITY SNAPSHOT · {activeHotspot.toUpperCase()}</span>
+                <h3>{activeHotspot}</h3>
+              </div>
+              <span className="status-chip">
+                <i /> {selectedWardId === 'all' ? 'ALL WARDS' : wards.find((w) => w.id === selectedWardId)?.wardName.toUpperCase()}
+              </span>
+            </div>
+            <p className="hotspot-copy">
+              Select any locality chip on the map or search by street, landmark, or PIN code (396445, 396450, 396427, 396424).
+            </p>
+            <div className="map-status-filters">
+              <span>STATUS FILTER</span>
+              {(['All statuses', 'Open', 'Resolved'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  className={mapStatusFilter === filter ? 'active' : ''}
+                  aria-pressed={mapStatusFilter === filter}
+                  onClick={() => setMapStatusFilter(filter)}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
+            <div className="hotspot-count">
+              <span className="count-ring">{hotspotReports.length.toString().padStart(2, '0')}</span>
+              <span>
+                <b>Matching reports in {activeHotspot}</b>
+                <small>Status · {mapStatusFilter.toLowerCase()}</small>
+              </span>
+            </div>
+            <div className="divider" />
+            <div className="mini-list">
+              {hotspotReports.slice(0, 4).map((report) => (
+                <button
+                  key={report.id}
+                  onClick={() => {
+                    setQuery(report.id)
+                    openModal('track')
+                  }}
+                >
+                  <span className="mini-bullet" />
+                  <span>
+                    <b>{report.category}</b>
+                    <small>
+                      {report.id} · {report.status}
+                      {report.wardName ? ` · ${report.wardName}` : ''}
+                    </small>
+                  </span>
+                  <Icon name="arrow" />
+                </button>
+              ))}
+              {!hotspotReports.length && (
+                <p className="empty-note">
+                  No reports match {activeHotspot} for this filter yet.
+                </p>
+              )}
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Purpose-Built Report Services Grid (4 Separate Dedicated Forms) */}
+      <section className="deck-features section-wrap" id="services">
+        <div className="section-heading">
+          <div>
+            <span className="section-label">PURPOSE-BUILT CIVIC FORMS</span>
+            <h2>Separate workflows for every civic issue.</h2>
+            <p>Each service opens its own specialized intake form with tailored fields, validation, photo upload, and GPS ward detection.</p>
+          </div>
+          <span className="sample-badge">
+            <i /> 4 DEDICATED FORMS
+          </span>
+        </div>
+
+        <div className="deck-feature-grid">
+          <article className="deck-feature-card glass">
+            <span className="deck-feature-icon">01</span>
+            <span className="micro-label">SOLID WASTE MANAGEMENT</span>
+            <h3>Garbage Complaint</h3>
+            <p>Overflowing community bins, missed door-to-door collection, waste volume estimate, and GPS pin.</p>
+            <button onClick={() => openReportVariant('garbage')}>
+              Open Garbage Form <Icon name="arrow" />
+            </button>
+          </article>
+
+          <article className="deck-feature-card glass">
+            <span className="deck-feature-icon cyan">02</span>
+            <span className="micro-label">WATER &amp; DRAINAGE ENG.</span>
+            <h3>Drainage Problem</h3>
+            <p>Blocked storm drains, sewage overflow, waterlogging, or open manhole covers with urgency triage.</p>
+            <button onClick={() => openReportVariant('drainage')}>
+              Open Drainage Form <Icon name="arrow" />
+            </button>
+          </article>
+
+          <article className="deck-feature-card glass">
+            <span className="deck-feature-icon violet">03</span>
+            <span className="micro-label">STREET SWEEPING DEPT.</span>
+            <h3>Road Cleaning Issue</h3>
+            <p>Street dust, fallen leaves, post-market sweeping, or road stretch debris with exact ward mapping.</p>
+            <button onClick={() => openReportVariant('road')}>
+              Open Road Cleaning Form <Icon name="arrow" />
+            </button>
+          </article>
+
+          <article className="deck-feature-card glass">
+            <span className="deck-feature-icon amber">04</span>
+            <span className="micro-label">PUBLIC HEALTH &amp; SANITATION</span>
+            <h3>Public Toilet Issue</h3>
+            <p>Facility hygiene, water supply failure, broken plumbing, or lighting complaints at city complexes.</p>
+            <button onClick={() => openReportVariant('toilet')}>
+              Open Public Toilet Form <Icon name="arrow" />
+            </button>
+          </article>
+        </div>
+
+        <div className="integration-note glass">
+          <span>ROLE PORTALS &amp; QR</span>
+          <p>
+            Explore dedicated dashboards for Citizen, Officer (dispatch &amp; resolution approval), Sanitation Worker (field progress &amp; after-photos), and Municipal Admin (wards, localities &amp; GeoJSON boundaries).
+          </p>
+          <button onClick={() => openModal('login')}>
+            Switch Role / Sign In <Icon name="arrow" />
+          </button>
+        </div>
+      </section>
+
+      {/* Feature Photo Band */}
+      <section className="feature-band">
+        <div className="section-wrap feature-inner">
+          <div className="feature-copy">
+            <span className="section-label">A CLEARER PICTURE</span>
+            <h2>
+              From a street photo
+              <br />
+              to a shared response.
+            </h2>
+            <p>
+              Detect your GPS coordinates, refine the pin on the Navsari map if needed, attach a photo, and track department remarks and timeline updates.
+            </p>
+            <button className="button-primary" onClick={() => openReportVariant('garbage')}>
+              Start a report <Icon name="arrow" />
+            </button>
+          </div>
+          <div className="feature-photo-card glass">
+            <img src={nmcImages.clock} alt="Navsari Clock Tower and surrounding street" loading="lazy" />
+            <div className="feature-photo-overlay">
+              <span>NAVSARI LANDMARK</span>
+              <b>Our city, seen by the people who live here.</b>
+            </div>
+            <div className="glass-scan">
+              <span className="scan-icon">
+                <Icon name="camera" />
+              </span>
+              <span>
+                <b>Photo &amp; QR intake</b>
+                <small>File validation active · AI check preview</small>
+              </span>
+              <i>LOCAL</i>
+            </div>
+          </div>
+          <div className="photo-credit-small">
+            CLOCK TOWER · NAVSARI <span>PHOTO: NAVSARI MUNICIPAL CORPORATION</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Three Simple Steps */}
+      <section className="workflow-section section-wrap" id="report">
+        <div className="section-heading centered">
+          <div>
+            <span className="section-label">THREE SIMPLE STEPS</span>
+            <h2>Civic action, simplified.</h2>
+          </div>
+        </div>
+        <div className="workflow-grid">
+          <button className="workflow-card glass" onClick={() => openReportVariant('garbage')}>
+            <span className="step-no">01</span>
+            <span className="workflow-icon"><Icon name="camera" /></span>
+            <strong>Report with GPS &amp; Photo</strong>
+            <small>Choose the dedicated form for your issue and pin the exact Navsari location.</small>
+            <span className="workflow-go">Choose report form <Icon name="arrow" /></span>
+          </button>
+          <button className="workflow-card glass" onClick={() => openModal('track')}>
+            <span className="step-no">02</span>
+            <span className="workflow-icon amber"><Icon name="clock" /></span>
+            <strong>Track Department Progress</strong>
+            <small>Check assigned department, official remarks, and before/after proof by ID.</small>
+            <span className="workflow-go">Track a report <Icon name="arrow" /></span>
+          </button>
+          <button className="workflow-card glass" onClick={() => openModal('feedback')}>
+            <span className="step-no">03</span>
+            <span className="workflow-icon blue"><Icon name="people" /></span>
+            <strong>Rate &amp; Share Feedback</strong>
+            <small>Score cleaning quality and response speed to help improve ward services.</small>
+            <span className="workflow-go">Give feedback <Icon name="arrow" /></span>
+          </button>
+        </div>
+      </section>
+
+      {/* Reference Tracking Strip */}
+      <section className="tracking-section" id="track">
+        <div className="section-wrap track-inner">
+          <div>
+            <span className="section-label">YOUR REPORT, YOUR REFERENCE</span>
+            <h2>Track any complaint status.</h2>
+            <p>Enter a reference ID to inspect assigned department, latest official update, and timeline.</p>
+          </div>
+          <form
+            className="track-search glass"
+            onSubmit={(event) => {
+              event.preventDefault()
+              openModal('track')
+            }}
+          >
+            <Icon name="clock" />
+            <input
+              aria-label="Report reference"
+              placeholder="Enter reference ID, e.g. SW-2048"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <button className="button-primary" type="submit">
+              Find report <Icon name="arrow" />
+            </button>
+          </form>
+          <div className="track-hint">
+            <span>EXAMPLE REFERENCES</span>
+            {initialReports.map((report) => (
+              <button
+                key={report.id}
+                onClick={() => {
+                  setQuery(report.id)
+                  openModal('track')
+                }}
+              >
+                {report.id}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Community Section */}
+      <section className="community-section section-wrap" id="community">
+        <div className="section-heading">
+          <div>
+            <span className="section-label">GOOD THINGS HAPPEN TOGETHER</span>
+            <h2>Meet the neighbourhood.</h2>
+            <p>Sample community activities across Navsari neighbourhoods.</p>
+          </div>
+          <button className="subtle-button" onClick={() => openModal('activity')}>
+            Suggest an activity <Icon name="arrow" />
+          </button>
+        </div>
+        <div className="community-grid">
+          <article className="community-photo glass">
+            <img src={nmcImages.lake} alt="Doli Talav public promenade in Navsari" loading="lazy" />
+            <div className="community-photo-shade" />
+            <div className="community-photo-caption">
+              <span>OUR SHARED SPACES</span>
+              <h3>
+                Every corner
+                <br />
+                can feel cared for.
+              </h3>
+              <button onClick={() => openReportVariant('road')}>
+                Report a street issue <Icon name="arrow" />
+              </button>
+            </div>
+          </article>
+          <article className="activity-card glass">
+            <div className="activity-head">
+              <span className="activity-icon">✳</span>
+              <span className="status-chip">SAMPLE ACTIVITY</span>
+            </div>
+            <span className="activity-date">SATURDAY · 8:00 AM</span>
+            <h3>Neighbourhood clean-up</h3>
+            <p>A friendly morning walk to spot litter and share ideas for keeping the lane tidy.</p>
+            <div className="activity-meta">
+              <span><Icon name="pin" /> Lunsikui · example</span>
+              <span>{joined.includes('cleanup') ? 'You’re interested' : 'Community preview'}</span>
+            </div>
+            <button
+              className={joined.includes('cleanup') ? 'join-button joined' : 'join-button'}
+              onClick={() => setJoined((items) => (items.includes('cleanup') ? items.filter((item) => item !== 'cleanup') : [...items, 'cleanup']))}
+            >
+              {joined.includes('cleanup') ? '✓ Interested · undo' : 'I’m interested'} <Icon name="arrow" />
+            </button>
+          </article>
+          <article className="activity-card glass alternate">
+            <div className="activity-head">
+              <span className="activity-icon amber">⌁</span>
+              <span className="status-chip">SAMPLE ACTIVITY</span>
+            </div>
+            <span className="activity-date">SUNDAY · 5:30 PM</span>
+            <h3>Ideas for a greener street</h3>
+            <p>Meet neighbours, trade small ideas, and imagine a more welcoming public space.</p>
+            <div className="activity-meta">
+              <span><Icon name="pin" /> Dandi Road · example</span>
+              <span>{joined.includes('ideas') ? 'You’re interested' : 'Community preview'}</span>
+            </div>
+            <button
+              className={joined.includes('ideas') ? 'join-button joined' : 'join-button'}
+              onClick={() => setJoined((items) => (items.includes('ideas') ? items.filter((item) => item !== 'ideas') : [...items, 'ideas']))}
+            >
+              {joined.includes('ideas') ? '✓ Interested · undo' : 'I’m interested'} <Icon name="arrow" />
+            </button>
+          </article>
+        </div>
+      </section>
+
+      {/* Closing CTA */}
+      <section className="closing-cta">
+        <div className="closing-backdrop" style={{ backgroundImage: `url("${nmcImages.clock}")` }} />
+        <div className="closing-content">
+          <span className="section-label">ONE CITY. MANY SMALL ACTS.</span>
+          <h2>
+            There’s a place for
+            <br />
+            <em>you in this story.</em>
+          </h2>
+          <p>Start with a report, an inspection update, or a community walk.</p>
+          <button className="button-primary" onClick={() => openReportVariant('garbage')}>
+            Take your first step <Icon name="arrow" />
+          </button>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="footer">
+        <button className="brand footer-brand" onClick={() => goTo('home')}>
+          <BrandLogo size="sm" subtitle="SYSTEMATIC WASTE ACTION & CLEANLINESS HUB" />
+        </button>
+        <p>Civic experience prototype · Sample &amp; local SQLite data · Not connected to live municipal servers.</p>
+        <div>
+          <button onClick={() => openModal('login')}>Sign in</button>
+          <button onClick={() => openModal('feedback')}>Feedback</button>
+          <button onClick={() => goTo('home')}>Back to top ↑</button>
+        </div>
+      </footer>
+
+      {/* Modals */}
+      {modal && (
+        <div className="modal-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal() }}>
+          <section
+            className="dialog glass"
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              modal === 'report' ? 'Report Form'
+              : modal === 'track' ? 'Track Complaint'
+              : modal === 'login' ? 'Sign In'
+              : modal === 'feedback' ? 'Citizen Feedback'
+              : 'Suggest Activity'
+            }
+          >
+            <button className="dialog-close" onClick={closeModal} aria-label="Close modal">
+              <Icon name="close" />
+            </button>
+
+            {modal === 'login' && (
+              <>
+                <div className="dialog-heading">
+                  <div style={{ marginBottom: 12 }}>
+                    <BrandLogo size="sm" />
+                  </div>
+                  <span className="section-label">PORTAL ACCESS · DEMO</span>
+                  <h2>{user ? 'Switch Demo Role.' : 'Sign in to S.W.A.C.H. Navsari.'}</h2>
+                  <p>Choose Citizen, Officer, Sanitation Worker, or Municipal Admin to open that portal.</p>
+                </div>
+                <div className="role-picker">
+                  <span className="field-caption">CHOOSE YOUR PORTAL ROLE</span>
+                  {roleOptions.map((option) => (
+                    <button key={option} className={role === option ? 'chosen' : ''} onClick={() => setRole(option)}>
+                      {option}
+                    </button>
+                  ))}
+                </div>
+                <form className="dialog-form" onSubmit={signIn}>
+                  <label className="field-caption" htmlFor="signin-email">EMAIL</label>
+                  <input id="signin-email" name="email" type="email" placeholder="you@example.com" required />
+                  <label className="field-caption" htmlFor="signin-password">PASSWORD</label>
+                  <input id="signin-password" name="password" type="password" minLength={8} placeholder="At least 8 characters" required />
+                  <button className="button-primary full" type="submit">
+                    Continue as {role} <Icon name="arrow" />
+                  </button>
+                </form>
+                {message && <p className="inline-success">{message}</p>}
+              </>
+            )}
+
+            {modal === 'report' && (
+              <SpecializedComplaintForm
+                variant={formVariant}
+                onSwitchVariant={setFormVariant}
+                wards={wards}
+                localities={localities}
+                pickedLocation={pickedLocation}
+                locationConfirmed={locationConfirmed}
+                addressText={reportAddress}
+                selectedArea={area}
+                onSelectLocation={(loc, isConf) => {
+                  setPickedLocation(loc)
+                  setLocationConfirmed(isConf)
+                }}
+                onAddressChange={setReportAddress}
+                onAreaChange={setArea}
+                onChoosePhoto={choosePhoto}
+                onChooseVoiceNote={chooseVoiceNote}
+                onSubmitReport={submitSpecializedReport}
+                inlineMessage={message}
+                qrContent={
+                  qrSource ? (
+                    <div className="qr-preview">
+                      <b>QR-tag reporting · prototype</b>
+                      <small>Scan a QR code to preselect any Navsari locality.</small>
+                      <button type="button" className="location-button" onClick={qrScanning ? stopQrScan : startQrScan}>
+                        {qrScanning ? 'Stop camera scan' : 'Scan QR with camera'}
+                      </button>
+                      <video className="qr-camera-preview" ref={qrVideoRef} autoPlay playsInline muted hidden={!qrScanning} />
+                      {qrScanMessage && <small className="voice-ready">{qrScanMessage}</small>}
+                    </div>
+                  ) : undefined
+                }
+              />
+            )}
+
+            {modal === 'track' && (
+              <>
+                <div className="dialog-heading">
+                  <span className="section-label">COMPLAINT TRACKER · TIMELINE</span>
+                  <h2>Track a complaint.</h2>
+                  <p>Try SW-2048, SW-2039, SW-2026, or a complaint ID submitted in this session.</p>
+                </div>
+                <form className="track-dialog-form" onSubmit={(event) => event.preventDefault()}>
+                  <input
+                    aria-label="Complaint ID"
+                    placeholder="Enter Complaint ID, e.g. SW-2048"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  <button className="button-primary" type="submit">
+                    Search <Icon name="arrow" />
+                  </button>
+                </form>
+                {tracked ? (
+                  <div className="report-result">
+                    <div className="result-top">
+                      <span>{tracked.id}</span>
+                      <span className="status-chip"><i />{tracked.status}</span>
+                    </div>
+                    <h3>{tracked.category}</h3>
+                    <p>
+                      {tracked.locality || tracked.area} · {tracked.wardName || (tracked.wardNumber ? `Ward ${tracked.wardNumber}` : 'Pending ward mapping')} · {tracked.date}
+                    </p>
+                    <p className="track-location-note">
+                      <b>Assigned Department:</b> {trackedMeta?.department || inferDepartment(tracked.category)}
+                    </p>
+                    {trackedMeta?.assignedWorker && (
+                      <p className="track-location-note"><b>Assigned Crew:</b> {trackedMeta.assignedWorker}</p>
+                    )}
+                    {trackedMeta?.officialRemarks && (
+                      <p className="track-location-note"><b>Latest Update:</b> {trackedMeta.officialRemarks}</p>
+                    )}
+                    {tracked.address && <p className="track-location-note"><b>Address:</b> {tracked.address}</p>}
+                    {typeof tracked.latitude === 'number' && typeof tracked.longitude === 'number' && (
+                      <p className="track-location-note">
+                        <b>GPS:</b> {tracked.latitude.toFixed(5)}, {tracked.longitude.toFixed(5)}
+                        {tracked.gpsAccuracy ? ` (±${tracked.gpsAccuracy}m)` : ''} · {formatDetectionLabel(tracked.detectionMethod)}
+                      </p>
+                    )}
+                    {(tracked.image || tracked.afterImage) && (
+                      <div className="evidence-pair">
+                        {tracked.image && (
+                          <figure>
+                            <img className="tracked-photo" src={tracked.image} alt="Before photo attached to complaint" />
+                            <figcaption>BEFORE · CITIZEN PHOTO</figcaption>
+                          </figure>
+                        )}
+                        {tracked.afterImage && (
+                          <figure>
+                            <img className="tracked-photo" src={tracked.afterImage} alt="After photo attached as completion proof" />
+                            <figcaption>AFTER · WORKER PROOF</figcaption>
+                          </figure>
+                        )}
+                      </div>
+                    )}
+                    <div className="progress-line">
+                      <i className="done" />
+                      <i className={tracked.status !== 'Received (demo)' ? 'done' : ''} />
+                      <i className={tracked.status === 'In progress' || tracked.status === 'Resolved' || tracked.status === 'Verified (demo)' ? 'done' : ''} />
+                      <i className={tracked.status === 'Resolved' || tracked.status === 'Verified (demo)' ? 'done' : ''} />
+                    </div>
+                    <div className="progress-labels">
+                      <span>Received</span>
+                      <span>Assigned</span>
+                      <span>In progress</span>
+                      <span>Resolved</span>
+                    </div>
+                    {(tracked.status === 'Resolved' || tracked.status === 'Verified (demo)') && (
+                      <button className="feedback-cta" onClick={() => openModal('feedback')}>
+                        Rate this resolution <Icon name="arrow" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="not-found">
+                    <span>⌕</span>
+                    <b>{query ? 'No complaint found with that ID.' : 'Enter a complaint ID to begin.'}</b>
+                    <small>{query ? 'Check the ID or choose one of the sample references.' : 'Newly submitted complaints appear here immediately.'}</small>
+                  </div>
+                )}
+                {tracked?.voiceNoteName && (
+                  <div className="voice-track">
+                    <span>
+                      <b>Voice note attached</b>
+                      <small>{tracked.voiceNoteName} · transcription unavailable</small>
+                    </span>
+                    <button type="button" className="location-button" onClick={() => tracked && void loadVoiceNote(tracked)}>
+                      Load audio
+                    </button>
+                    {voicePlayback[tracked.id] && <audio controls src={voicePlayback[tracked.id]} />}
+                  </div>
+                )}
+                {message && <p className="inline-success">{message}</p>}
+              </>
+            )}
+
+            {modal === 'activity' && (
+              <>
+                <div className="dialog-heading">
+                  <span className="section-label">COMMUNITY IDEAS · DEMO</span>
+                  <h2>Suggest an activity.</h2>
+                  <p>Share a sample neighbourhood cleanup or street-greening idea.</p>
+                </div>
+                <form
+                  className="dialog-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setMessage(`“${activityName}” is saved as a local demo suggestion.`)
+                  }}
+                >
+                  <label className="field-caption" htmlFor="activity-name">ACTIVITY IDEA</label>
+                  <input id="activity-name" value={activityName} onChange={(event) => setActivityName(event.target.value)} placeholder="e.g. A cleaner lane together" required />
+                  <label className="field-caption" htmlFor="activity-area">NAVSARI LOCALITY</label>
+                  <select id="activity-area">
+                    {localities.map((loc) => <option key={loc.id} value={loc.name}>{loc.name}</option>)}
+                  </select>
+                  <button className="button-primary full" type="submit">
+                    Save sample idea <Icon name="arrow" />
+                  </button>
+                </form>
+                {message && <p className="inline-success">{message}</p>}
+              </>
+            )}
+
+            {modal === 'feedback' && (
+              <>
+                <div className="dialog-heading">
+                  <span className="section-label">CITIZEN FEEDBACK</span>
+                  <h2>Share your feedback.</h2>
+                  <p>Rate a resolved complaint or submit suggestions for Navsari civic services.</p>
+                </div>
+                <form className="dialog-form" onSubmit={saveFeedback}>
+                  <label className="field-caption" htmlFor="feedback-report">COMPLAINT REFERENCE</label>
+                  <select id="feedback-report" value={query} onChange={(event) => setQuery(event.target.value)}>
+                    <option value="">General Civic Suggestion</option>
+                    {reports.map((report) => <option key={report.id} value={report.id}>{report.id} · {report.category}</option>)}
+                  </select>
+                  <label className="field-caption" htmlFor="feedback-cat">FEEDBACK CATEGORY</label>
+                  <select id="feedback-cat" value={feedbackCategory} onChange={(event) => setFeedbackCategory(event.target.value)}>
+                    <option>Cleaning Quality</option>
+                    <option>Response Speed</option>
+                    <option>Staff &amp; Crew Behaviour</option>
+                    <option>GPS &amp; Map Experience</option>
+                    <option>General Civic Suggestion</option>
+                  </select>
+                  <span className="field-caption">SATISFACTION RATING</span>
+                  <div className="rating-stars" role="group" aria-label="Select a rating from one to five">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        type="button"
+                        key={star}
+                        aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                        aria-pressed={feedbackRating === star}
+                        className={feedbackRating >= star ? 'selected' : ''}
+                        onClick={() => setFeedbackRating(star)}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                  <label className="field-caption" htmlFor="feedback-note">COMMENTS</label>
+                  <textarea id="feedback-note" value={feedbackNote} onChange={(event) => setFeedbackNote(event.target.value)} rows={3} placeholder="Tell us what worked well or what should improve…" />
+                  <button className="button-primary full" type="submit">
+                    Submit Feedback <Icon name="arrow" />
+                  </button>
+                </form>
+                {feedbackSaved && <p className="inline-success">Feedback recorded in local storage / SQLite demo.</p>}
+                {message && <p className="inline-success">{message}</p>}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {message && !modal && (
+        <button className="toast" onClick={() => setMessage('')}>
+          {message}
+          <Icon name="close" />
+        </button>
+      )}
+
+      <Suspense fallback={null}>
+        <SwachAssistant onTriggerAction={handleAssistantAction} externalSignal={mascotSignal} />
+      </Suspense>
+    </main>
+  )
 }
 
 export default App
